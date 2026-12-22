@@ -108,7 +108,9 @@ jobs:
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
       - name: Try Naal
-        run: PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/try_on_phone.py apk/*.apk shots
+        run: |
+          python3 -m pip install -q --break-system-packages pillow
+          SHOW=1 PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/try_on_phone.py apk/*.apk shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

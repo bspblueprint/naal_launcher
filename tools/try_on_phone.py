@@ -20,6 +20,13 @@ def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(adb("exec-out", "screencap", "-p"))
     print("picture", name, flush=True)
+    if os.environ.get("SHOW"):  # small copies in the log, for reading where files can't be downloaded
+        import base64, io
+        from PIL import Image
+        b = io.BytesIO()
+        im = Image.open(f"{OUT}/{name}.png").convert("RGB")
+        im.resize((432, im.height * 432 // im.width)).save(b, "JPEG", quality=62)
+        print("JPEG", name, base64.b64encode(b.getvalue()).decode(), flush=True)
 
 
 def texts():
@@ -168,12 +175,12 @@ shot("30-next-day")
 home()
 
 log = adb("logcat", "-d", check=False).decode("utf8", "replace")
-crash = [l for l in log.split("\n") if "FATAL EXCEPTION" in l or f"ANR in {PKG}" in l]
+crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8", "replace").split("\n") if "beginning of" not in l and l.strip()] + [l for l in log.split("\n") if f"ANR in {PKG}" in l]
 mine = [l for l in log.split("\n") if "AndroidRuntime" in l or "chromium" in l]
 open(f"{OUT}/log.txt", "w").write("\n".join(mine[-300:]))
 print("memory:", sh(f"dumpsys meminfo {PKG} | grep -E 'TOTAL( PSS)?:?'").strip()[:200])
 if crash:
-    print("\n".join(mine[:60]))
+    print("\n".join(crash[:80]))
     problems.append("crash")
 if problems:
     sys.exit("Problems: " + ", ".join(problems))
