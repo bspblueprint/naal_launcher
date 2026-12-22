@@ -96,9 +96,10 @@ fun Home(
     val today = now.toLocalDate()
     // one state for good, since the gestures below hold on to it; a new day starts again from today
     var ahead by remember { mutableIntStateOf(0) }
-    LaunchedEffect(today) { ahead = 0 }
+    LaunchedEffect(today) { android.util.Log.i("NAALDBG", "reset"); ahead = 0 }
     val date = today.plusDays(ahead.toLong())
     val look = Looks[remember(date) { TamilCalendar.tamil(date).month }]
+    android.util.Log.i("NAALDBG", "home date=$date ahead=$ahead today=$today")
     val part = TamilCalendar.part(now.hour)
 
     val drawer = remember { Animatable(0f) }
@@ -112,7 +113,7 @@ fun Home(
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
     fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0 }
 
-    LaunchedEffect(Unit) { homePressed.collect { closeAll() } }
+    LaunchedEffect(Unit) { homePressed.collect { android.util.Log.i("NAALDBG", "home pressed"); closeAll() } }
     val showing = resumed && panel == Panel.NONE && drawer.value < .02f
     LaunchedEffect(showing) { if (showing) stage.shown() else stage.hidden() }
     LaunchedEffect(now) { if (showing) stage.minute() }
@@ -177,6 +178,7 @@ fun Home(
                     if (kind == Drag.DRAWER) slide(if (finished && (drawer.value > .22f || v < -400)) 1f else 0f)
                     else {
                         val go = finished && (pull.y / density > 90 || v > 600)
+                        android.util.Log.i("NAALDBG", "finished=$finished pull=$pull v=$v go=$go ahead=$ahead")
                         scope.launch {
                             fall.snapTo(0f)
                             if (go) { fall.animateTo(1f, tween(420, easing = FastOutLinearInEasing)); ahead += 1 }

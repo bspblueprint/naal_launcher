@@ -108,6 +108,12 @@ shot("05-happy")
 time.sleep(6)
 shot("06-morning")
 
+print("--- DEBUG")
+for n, c in enumerate(["input swipe 540 400 560 1200 500", "input swipe 540 500 560 1300 900", "input motionevent DOWN 540 450; for y in 500 600 700 900 1000 1100; do input motionevent MOVE 545 $y; done; input motionevent UP 545 1100"]):
+    sh(c); time.sleep(.2); shot(f"d{n}-a"); time.sleep(3); shot(f"d{n}-b"); print([t for t, x, y in texts()][:12]); home(); time.sleep(2)
+print(sh("logcat -d -s NAALDBG"))
+sys.exit("debug")
+
 print("--- all apps, search, settings")
 sh("input swipe 540 2000 540 700 250")
 time.sleep(1.5)
