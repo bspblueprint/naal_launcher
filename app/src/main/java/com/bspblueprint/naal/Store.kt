@@ -1,0 +1,62 @@
+package com.bspblueprint.naal
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.time.LocalDateTime
+import kotlin.reflect.KProperty
+
+/** Everything the person has chosen, kept on the phone only. */
+class Store(context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("naal", Context.MODE_PRIVATE)
+
+    private inner class Saved<T>(start: T, private val write: SharedPreferences.Editor.(T) -> Unit) {
+        private var now by mutableStateOf(start)
+        operator fun getValue(owner: Any?, p: KProperty<*>): T = now
+        operator fun setValue(owner: Any?, p: KProperty<*>, value: T) {
+            now = value
+            prefs.edit().apply { write(value) }.apply()
+        }
+    }
+
+    private fun flag(key: String, d: Boolean) = Saved(prefs.getBoolean(key, d)) { putBoolean(key, it) }
+    private fun number(key: String, d: Int) = Saved(prefs.getInt(key, d)) { putInt(key, it) }
+    private fun text(key: String, d: String) = Saved(prefs.getString(key, d) ?: d) { putString(key, it) }
+
+    /** App names: "ta", "both" or "en". */
+    var names by text("names", "both")
+    var wordOfDay by flag("word", false)
+
+    /** The language he listens and answers in: "en" or "ta". */
+    var talk by text("talk", "en")
+    var aloud by flag("aloud", true)
+    var micAsked by flag("micAsked", false)
+
+    /** How often he does something by himself, in minutes. */
+    var actEvery by number("actEvery", 60)
+
+    var waterOn by flag("waterOn", true)
+    var waterStart by number("waterStart", 6 * 60)
+    var waterEnd by number("waterEnd", 21 * 60)
+    var waterEvery by number("waterEvery", 60)
+    val water get() = WaterClock(waterOn, waterStart, waterEnd, waterEvery.coerceAtLeast(5))
+
+    var waterAnswered by Saved(prefs.getString("waterAnswered", null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }) { putString("waterAnswered", it?.toString()) }
+    var actedAt by Saved(prefs.getLong("actedAt", 0L)) { putLong("actedAt", it) }
+
+    /** The last day he was seen waking up. */
+    var wokeOn by text("wokeOn", "")
+
+    var learned by Saved(prefs.getStringSet("learned", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()) { v -> putStringSet("learned", v.map { it.toString() }.toSet()) }
+
+    /** Apps on the home screen, in order; null until the first list is made. */
+    var home by Saved(prefs.getString("home", null)?.let { if (it.isEmpty()) emptyList() else it.split("\n") }) { putString("home", it?.joinToString("\n")) }
+
+    companion object {
+        const val HOME_SLOTS = 8
+        @Volatile private var one: Store? = null
+        fun of(context: Context): Store = one ?: synchronized(this) { one ?: Store(context.applicationContext).also { one = it } }
+    }
+}
