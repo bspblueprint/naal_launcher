@@ -41,7 +41,7 @@ class ScenePainter(private val context: Context) {
     /** [scale] is pixels for each of the picture's 1000 x 551 units. */
     suspend fun get(date: LocalDate, part: Int, scale: Float): Scene? = one.withLock {
         val file = File(dir, "$VERSION-$date-$part-${(scale * 10).toInt()}.webp")
-        withContext(Dispatchers.IO) { read(file) } ?: run {
+        val found = withContext(Dispatchers.IO) { read(file) } ?: run {
             val data = withTimeoutOrNull(25_000) { paint(date, part, scale) }.orEmpty()
             withContext(Dispatchers.IO) {
                 if (data.isNotEmpty()) runCatching {
@@ -51,7 +51,8 @@ class ScenePainter(private val context: Context) {
                 }
                 read(file)
             }
-        }?.let { (image, small) -> Scene(date, part, image, small) }
+        }
+        found?.let { (image, small) -> Scene(date, part, image, small) }
     }
 
     private fun read(file: File): Pair<ImageBitmap, ImageBitmap>? {
