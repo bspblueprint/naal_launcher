@@ -170,9 +170,12 @@ for name, date, hour, wait in [
 print("--- tearing the sheet")
 sh("input swipe 540 400 560 1200 500")
 time.sleep(2.5)
+want("29 October 2027")
 want("இன்று")
 shot("30-next-day")
 home()
+want("28 October 2027")
+shot("31-back-to-today")
 
 log = adb("logcat", "-d", check=False).decode("utf8", "replace")
 crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8", "replace").split("\n") if "beginning of" not in l and l.strip()] + [l for l in log.split("\n") if f"ANR in {PKG}" in l]

@@ -94,7 +94,9 @@ fun Home(
 ) {
     val scope = rememberCoroutineScope()
     val today = now.toLocalDate()
-    var ahead by remember(today) { mutableIntStateOf(0) }
+    // one state for good, since the gestures below hold on to it; a new day starts again from today
+    var ahead by remember { mutableIntStateOf(0) }
+    LaunchedEffect(today) { ahead = 0 }
     val date = today.plusDays(ahead.toLong())
     val look = Looks[remember(date) { TamilCalendar.tamil(date).month }]
     val part = TamilCalendar.part(now.hour)

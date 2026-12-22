@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,7 +57,8 @@ fun Sheet(date: LocalDate, store: Store, cardHeight: Int, torn: Boolean, onSay: 
     val tamil = remember(date) { TamilCalendar.tamil(date) }
     val look = Looks[tamil.month]
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DateCard(date, look, cardHeight, torn)
+        // a fresh card each time, since Android 11 can keep the old ragged outline
+        key(torn) { DateCard(date, look, cardHeight, torn) }
         if (store.wordOfDay) WordCard(date, tamil.day, look, store, onSay, Modifier.height(120.dp))
     }
 }
