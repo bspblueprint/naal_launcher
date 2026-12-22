@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -20,10 +21,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.bspblueprint.naal.R
+import kotlin.math.roundToInt
 
 val Baloo = FontFamily(Font(R.font.baloo_600, FontWeight.W600), Font(R.font.baloo_700, FontWeight.W700), Font(R.font.baloo_800, FontWeight.W800))
 val Mukta = FontFamily(Font(R.font.mukta_400, FontWeight.W400), Font(R.font.mukta_500, FontWeight.W500), Font(R.font.mukta_600, FontWeight.W600), Font(R.font.mukta_700, FontWeight.W700))
 val Gold = Color(0xFFD9A94A)
+private const val BALOO_TALL = 1.564f
+private const val MUKTA_TALL = 1.662f
 
 fun css(c: String): Color {
     val h = c.trim().removePrefix("#")
@@ -47,9 +51,16 @@ fun Txt(
     text: String, size: Float, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.W500, family: FontFamily = Mukta,
     line: Float = 1.3f, maxLines: Int = Int.MAX_VALUE, align: TextAlign? = null, decoration: TextDecoration? = null,
 ) = Text(
-    text, modifier, color = color, maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+    text, modifier.then(tight(size, family, line)), color = color, maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
     textAlign = align, textDecoration = decoration, style = type(size, weight, family, line),
 )
+
+/** Both fonts are taller than their lines. Compose adds the difference above and below every text; the design doesn't. */
+private fun tight(size: Float, family: FontFamily, line: Float) = Modifier.layout { m, c ->
+    val p = m.measure(c)
+    val extra = (((if (family == Baloo) BALOO_TALL else MUKTA_TALL) - line) * size).sp.toPx().coerceAtLeast(0f).roundToInt()
+    layout(p.width, (p.height - extra).coerceIn(c.minHeight, maxOf(c.minHeight, p.height))) { p.place(0, -extra / 2) }
+}
 
 fun type(size: Float, weight: FontWeight = FontWeight.W500, family: FontFamily = Mukta, line: Float = 1.3f) = TextStyle(
     fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = (size * line).sp,

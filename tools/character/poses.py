@@ -45,7 +45,7 @@ def walk(k,yaw,base=None,S=.24,lift=.05,stickp=False):
     P={**STAND,**(base or {})};P['yaw']=yaw
     for n,sd,ph in(('l',.06,0),('r',-.06,.5)):
         x,z,a=foot(k+ph);w=s*sd+f*x;P['f'+n]=(w.x,w.y,z+max(0,-a)*.0011);P['foot'+n]=(-a,0,0);P['k'+n]=(0,-1,0)
-    sw=sin(2*pi*k+.6);P['hip']=(0,0,.452+.009*cos(4*pi*k));P['head']=(1+2*cos(4*pi*k),-sin(R(yaw))*12,1.5*sw);P['lean']=P.get('lean',0)+4;P['side']=1.5*sw
+    sw=sin(2*pi*k+.6);P['hip']=(0,0,.479+.007*cos(4*pi*k));P['head']=(1+2*cos(4*pi*k),-sin(R(yaw))*12,1.5*sw);P['lean']=P.get('lean',0)+4;P['side']=1.5*sw
     if not stickp:P['hr']=(-.17,-.13*sw-.02,-.01+.03*abs(sw));P['hl']=(.17,.13*sw-.02,-.01+.03*abs(sw))
     else:P['hl']=(.17,.1*sw-.02,-.0)
     return P

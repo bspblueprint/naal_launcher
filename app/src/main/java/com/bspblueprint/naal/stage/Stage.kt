@@ -175,6 +175,7 @@ class Stage(
 
     private suspend fun play(clip: String, f: Figure = boy, back: Boolean = false, fps: Int = 15, each: suspend (Int) -> Unit = {}) {
         val list = frames.get(clip)
+        if (list.isEmpty()) delay(100) // never spin if pictures are missing
         for (i in if (back) list.indices.reversed() else list.indices) {
             f.image = list[i]
             each(i)

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -49,12 +50,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -99,7 +102,7 @@ fun Picture(
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(skies[part].map { Color(it) })))
     Crossfade(scene, animationSpec = tween(800), label = "scene") { s ->
-        if (s != null) Image(s.image, null, Modifier.fillMaxSize(), BiasAlignment(.12f, 0f), ContentScale.Crop)
+        if (s != null) Image(s.image, null, Modifier.fillMaxSize().clipToBounds(), BiasAlignment(.12f, 0f), ContentScale.Crop)
     }
 
     // where people stand, in dp, using the same crop as the picture
@@ -120,7 +123,7 @@ fun Picture(
     val bedImage by produceState<ImageBitmap?>(null) { value = frames.get("bed").firstOrNull() }
 
     // drawing reads the frame, so a moving person redraws only this layer
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().clipToBounds()) {
         fun at(image: ImageBitmap?, x: Float, size: Float, filter: ColorFilter?, alpha: Float = 1f, mirrored: Boolean = false) {
             if (image == null || alpha <= 0f) return
             person(image, x.dp.toPx(), feet.dp.toPx(), size.dp.toPx(), filter, alpha, mirrored)
@@ -136,7 +139,7 @@ fun Picture(
         }
         at(stage.boy.image, boyAt + stage.boy.x * world, canvas, light, mirrored = stage.boy.mirrored)
         stage.guestWho?.let { who ->
-            val big = canvas * if (who == Who.THATHA) 1.2f else 1.12f
+            val big = canvas * grown(who)
             at(stage.guest.image, guestAt + stage.guest.x * world * 1.15f, big, light, mirrored = stage.guest.mirrored)
         }
     }
@@ -149,12 +152,14 @@ fun Picture(
     )
 
     val bubble = stage.bubble
-    if (bubble != null) SpeechBubble(bubble, stage, w, h, if (bubble.who == Who.BOY) boyAt + stage.boy.x * world else guestAt)
+    if (bubble != null) SpeechBubble(bubble, stage, feet - canvas * grown(bubble.who) * .82f, if (bubble.who == Who.BOY) boyAt + stage.boy.x * world else guestAt)
     else if (tip != null) {
         val back = when (tip.mood) { Mood.WARN -> Color(0xEB9A1C16); Mood.GOOD -> Color(0xEB1E6A35); Mood.PLAIN -> Color(0xD91B1420) }
         Txt(tip.text, 13.5f, Color.White, Modifier.padding(8.dp).background(back, RoundedCornerShape(14.dp)).padding(11.dp, 4.dp), FontWeight.W600)
     }
 }
+
+private fun grown(who: Who) = when (who) { Who.BOY -> 1f; Who.THATHA -> 1.2f; else -> 1.12f }
 
 private fun DrawScope.person(image: ImageBitmap, x: Float, feet: Float, size: Float, filter: ColorFilter?, alpha: Float, mirrored: Boolean) {
     val s = size.roundToInt()
@@ -168,12 +173,16 @@ private fun DrawScope.person(image: ImageBitmap, x: Float, feet: Float, size: Fl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpeechBubble(b: Bubble, stage: Stage, w: Float, h: Float, speaker: Float) {
+private fun SpeechBubble(b: Bubble, stage: Stage, head: Float, speaker: Float) {
     val paper = Color(0xFFFFFAF0)
     val ink = Color(0xFF3A1420)
     val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.fillMaxWidth().padding(8.dp).drawBehind {
+        Modifier.layout { m, c ->
+            // it ends above the speaker's head, so a long answer grows up over the date card and not down over the face
+            val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            layout(p.width, minOf(p.height, c.maxHeight)) { p.place(0, minOf(0, head.dp.roundToPx() - p.height)) }
+        }.fillMaxWidth().padding(8.dp).drawBehind {
             val x = (speaker - 8).dp.toPx().coerceIn(24.dp.toPx(), size.width - 24.dp.toPx())
             drawPath(Path().apply { moveTo(x - 11.dp.toPx(), size.height - 2); lineTo(x + 11.dp.toPx(), size.height - 2); lineTo(x + 3.dp.toPx(), size.height + 13.dp.toPx()); close() }, paper)
         }.shadow(5.dp, shape).background(paper, shape).clickable(enabled = b.kind == Bubble.Kind.TALK) { stage.close() }
@@ -181,7 +190,7 @@ private fun SpeechBubble(b: Bubble, stage: Stage, w: Float, h: Float, speaker: F
         Arrangement.spacedBy(4.dp),
     ) {
         Txt(b.title, 17.5f, ink, weight = FontWeight.W700, family = Baloo, line = 1.25f)
-        if (b.body.isNotEmpty()) Txt(b.body, if (b.body.length > 220) 13.5f else 15f, ink, Modifier.heightIn(max = (h * .42f).dp).verticalScroll(rememberScrollState()), line = 1.32f)
+        if (b.body.isNotEmpty()) Txt(b.body, if (b.body.length > 220) 13.5f else 15f, ink, Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()), line = 1.32f)
         if (b.kind == Bubble.Kind.WATER) Row(Modifier.padding(top = 4.dp).widthIn(max = 300.dp), Arrangement.spacedBy(8.dp)) {
             Pill("I drank", Color(0xFF1E6A35), Color.White, Modifier.weight(1f), Color(0xFF1E6A35)) { stage.answer(true) }
             Pill("Not now", paper, Color(0xFF6B3A1A), Modifier.weight(1f), Color(0xFFB98A5A)) { stage.answer(false) }

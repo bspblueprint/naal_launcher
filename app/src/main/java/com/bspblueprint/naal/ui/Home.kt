@@ -158,7 +158,12 @@ fun Home(
                     } ?: return@awaitEachGesture
                     if (kind == Drag.NONE) return@awaitEachGesture
                     val speed = VelocityTracker()
+                    speed.addPosition(down.uptimeMillis, down.position)
                     speed.addPosition(first.uptimeMillis, first.position)
+                    // a quick flick can arrive as one big step, so it counts from where the finger came down
+                    val start = first.position - down.position
+                    if (kind == Drag.DRAWER) scope.launch { drawer.snapTo((drawer.value - start.y / height).coerceIn(0f, 1f)) }
+                    else pull = Offset(start.x * .4f, start.y.coerceAtLeast(0f))
                     val finished = drag(first.id) { c ->
                         speed.addPosition(c.uptimeMillis, c.position)
                         val d = c.positionChange()
@@ -212,7 +217,7 @@ fun Home(
                             alpha = 1f - .4f * k
                         })
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f).background(Gold).padding(vertical = 2.5.dp).clipToBounds()) {
+                    Box(Modifier.fillMaxWidth().weight(1f).background(Gold).padding(vertical = 2.5.dp)) {
                         Picture(date, part, TamilCalendar.tip(date, if (ahead == 0) now.toLocalTime() else null), stage, frames, painter, { scene = it }, onBoy, Modifier.fillMaxSize())
                     }
                     Dock(look, date, scene, apps, store, if (short) 4 else 8) { slide(1f) }

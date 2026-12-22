@@ -168,7 +168,7 @@ for name, date, hour, wait in [
     shot(name + "-b")
 
 print("--- tearing the sheet")
-sh("input swipe 540 330 560 1100 200")
+sh("input swipe 540 400 560 1200 500")
 time.sleep(2.5)
 want("இன்று")
 shot("30-next-day")
