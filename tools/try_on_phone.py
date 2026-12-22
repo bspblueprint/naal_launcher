@@ -1,0 +1,189 @@
+"""Installs the APK on a connected test phone, makes it the home app, and checks and photographs it at different hours.
+usage: try_on_phone.py app.apk pictures_folder      (the phone must allow `adb root`, as emulators do)"""
+import os, re, subprocess, sys, time
+
+APK, OUT = sys.argv[1], sys.argv[2]
+PKG = "com.bspblueprint.naal"
+os.makedirs(OUT, exist_ok=True)
+problems = []
+
+
+def adb(*a, check=True):
+    return subprocess.run(["adb", *a], check=check, capture_output=True, timeout=120).stdout
+
+
+def sh(cmd, check=False):
+    return adb("shell", cmd, check=check).decode("utf8", "replace")
+
+
+def shot(name):
+    with open(f"{OUT}/{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p"))
+    print("picture", name, flush=True)
+    if os.environ.get("SHOW"):  # small copies in the log, for reading where files can't be downloaded
+        import base64, io
+        from PIL import Image
+        b = io.BytesIO()
+        im = Image.open(f"{OUT}/{name}.png").convert("RGB")
+        im.resize((432, im.height * 432 // im.width)).save(b, "JPEG", quality=62)
+        print("JPEG", name, base64.b64encode(b.getvalue()).decode(), flush=True)
+
+
+def texts():
+    for _ in range(3):
+        sh("uiautomator dump /sdcard/ui.xml")
+        x = sh("cat /sdcard/ui.xml")
+        if "<node" in x:
+            break
+    out = []
+    for n in re.findall(r"<node [^>]*>", x):
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        t = re.search(r' text="([^"]*)"', n).group(1) or re.search(r'content-desc="([^"]*)"', n).group(1)
+        if t and b:
+            x0, y0, x1, y1 = map(int, b.groups())
+            out.append((t, (x0 + x1) // 2, (y0 + y1) // 2))
+    return out
+
+
+def find(text, seconds=12):
+    end = time.time() + seconds
+    while True:
+        for t, x, y in texts():
+            if text.lower() in t.lower():
+                return x, y
+        if time.time() > end:
+            return None
+        time.sleep(1)
+
+
+def want(text, seconds=12):
+    p = find(text, seconds)
+    print("ok  " if p else "MISSING", repr(text), flush=True)
+    if not p:
+        problems.append(text)
+    return p
+
+
+def tap(text, seconds=12):
+    p = want(text, seconds)
+    if p:
+        sh(f"input tap {p[0]} {p[1]}")
+    return p
+
+
+def clock(date, hour, minute=2):
+    sh(f"date {date[5:7]}{date[8:10]}{hour:02d}{minute:02d}{date[:4]}.00")
+    sh("am broadcast -a android.intent.action.TIME_SET")
+
+
+def home():
+    sh("input keyevent KEYCODE_HOME")
+
+
+adb("root", check=False)
+time.sleep(3)
+adb("wait-for-device")
+sh("settings put global auto_time 0; settings put global auto_time_zone 0; setprop persist.sys.timezone Asia/Kolkata; settings put system screen_off_timeout 1800000; svc power stayon true")
+clock("2026-12-22", 8)
+adb("install", "-r", "-g", APK)
+sh(f"cmd package set-home-activity {PKG}/.MainActivity")
+sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+adb("logcat", "-c")
+print("WebView:", sh("dumpsys package com.google.android.webview | grep versionName").strip().split("\n")[0])
+
+home()
+want("Margazhi", 30)
+time.sleep(4)
+shot("01-morning-wakes-up")
+want("I drank", 40)
+time.sleep(2)
+shot("02-water-reminder")
+time.sleep(3.5)
+shot("03-water-offer")
+tap("I drank")
+time.sleep(2.2)
+shot("04-drinking")
+time.sleep(2.2)
+shot("05-happy")
+time.sleep(6)
+shot("06-morning")
+
+print("--- all apps, search, settings")
+sh("input swipe 540 2000 540 700 250")
+time.sleep(1.5)
+want("All apps")
+shot("07-all-apps")
+tap("Naal settings")
+want("Water reminder")
+time.sleep(1)
+shot("08-settings")
+sh("input swipe 540 1900 540 500 400")
+time.sleep(1)
+shot("09-settings-more")
+home()
+time.sleep(1.5)
+
+print("--- talking to him")
+if tap("Talk to him"):
+    time.sleep(1.5)
+    shot("10-listening")
+    if tap("Thirukkural"):
+        time.sleep(2)
+        shot("11-thatha-comes")
+        want("Thirukkural ")
+        time.sleep(1)
+        shot("12-thatha-kural")
+        time.sleep(22)
+if tap("Talk to him"):
+    if tap("the time"):
+        time.sleep(3.2)
+        want("now.")
+        shot("13-akka-time")
+        time.sleep(8)
+
+print("--- not now")
+sh("input keyevent KEYCODE_POWER; sleep 1")
+clock("2026-12-22", 9, 30)
+sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+home()
+if tap("Not now", 30):
+    time.sleep(1.8)
+    shot("14-sad")
+    time.sleep(6)
+
+print("--- the hours of the day")
+for name, date, hour, wait in [
+    ("20-midday", "2026-12-22", 12, 7), ("21-afternoon", "2026-12-22", 15, 6), ("22-evening", "2026-12-22", 19, 6), ("23-night", "2026-12-22", 23, 6),
+    ("24-before-dawn", "2026-12-23", 4, 6), ("25-pongal", "2027-01-15", 7, 9), ("26-aadi", "2027-07-20", 16, 6), ("27-deepavali", "2027-10-28", 19, 7),
+]:
+    sh("input keyevent KEYCODE_POWER; sleep 1")
+    clock(date, hour, 50)
+    sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+    home()
+    time.sleep(wait)
+    shot(name + "-a")
+    if find("Not now", 1):
+        tap("Not now", 1)
+        time.sleep(9)
+    shot(name + "-b")
+
+print("--- tearing the sheet")
+sh("input swipe 540 450 560 1300 900")
+time.sleep(2.5)
+want("இன்று")
+shot("30-next-day")
+home()
+want("28 October 2027")
+shot("31-back-to-today")
+
+log = adb("logcat", "-d", check=False).decode("utf8", "replace")
+crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8", "replace").split("\n") if "beginning of" not in l and l.strip()] + [l for l in log.split("\n") if f"ANR in {PKG}" in l]
+mine = [l for l in log.split("\n") if "AndroidRuntime" in l or "chromium" in l]
+open(f"{OUT}/log.txt", "w").write("\n".join(mine[-300:]))
+print("memory:", sh(f"dumpsys meminfo {PKG} | grep -E 'TOTAL( PSS)?:?'").strip()[:200])
+if crash:
+    print("\n".join(crash[:80]))
+    problems.append("crash")
+if problems:
+    sys.exit("Problems: " + ", ".join(problems))
+print("All good")

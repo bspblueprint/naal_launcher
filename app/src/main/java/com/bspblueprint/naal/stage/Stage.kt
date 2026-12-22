@@ -1,0 +1,388 @@
+package com.bspblueprint.naal.stage
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import com.bspblueprint.naal.Store
+import com.bspblueprint.naal.talk.Brain
+import com.bspblueprint.naal.talk.Ear
+import com.bspblueprint.naal.talk.Heard
+import com.bspblueprint.naal.talk.Line
+import com.bspblueprint.naal.talk.Reply
+import com.bspblueprint.naal.talk.Voice
+import com.bspblueprint.naal.talk.Who
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDateTime
+import kotlin.math.abs
+import kotlin.math.sign
+
+/** One person on the street: the picture showing now, and how far they are from their own spot, in the units of the 3D world. */
+class Figure {
+    var image by mutableStateOf<ImageBitmap?>(null)
+    var x by mutableFloatStateOf(0f)
+    var mirrored by mutableStateOf(false)
+}
+
+enum class Lamp { NONE, OFF, LIT }
+
+/** The words over the picture. */
+data class Bubble(val kind: Kind, val who: Who, val title: String, val body: String, val chips: List<String> = emptyList()) {
+    enum class Kind { TALK, WATER, LISTEN }
+}
+
+/**
+ * Runs the boy, and thatha and akka when they come to answer. He stays in his spot and stays still. He does something only while
+ * the home screen is showing: when it opens, every hour or so, when it's time for water, and when he is tapped.
+ */
+class Stage(
+    private val scope: CoroutineScope,
+    private val store: Store,
+    private val frames: Frames,
+    private val voice: Voice,
+    private val ear: Ear,
+    private val brain: Brain,
+    private val clock: () -> LocalDateTime = LocalDateTime::now,
+) {
+    val boy = Figure()
+    val guest = Figure()
+    var guestWho by mutableStateOf<Who?>(null); private set
+    var bed by mutableFloatStateOf(0f); private set
+    var lamp by mutableStateOf(Lamp.NONE); private set
+    var bubble by mutableStateOf<Bubble?>(null); private set
+
+    /** How far he can wander to the right, and how far off the screen a guest starts; set from the size of the picture. */
+    var room = .8f
+    var guestStart = .9f
+
+    private enum class Pose { STAND, SIT, SLEEP }
+
+    private var pose = Pose.STAND
+    private var job: Job? = null
+    private var visible = false
+    private var hiddenAt: LocalDateTime? = null
+
+    /** Something asked for while the home screen was covered, to do as soon as it shows again. */
+    enum class Next { WATER, LISTEN, CHOOSE }
+    var next: Next? = null
+    private var answered: CompletableDeferred<Boolean?>? = null
+    private var asked: CompletableDeferred<String>? = null
+
+    private val tamil get() = store.talk == "ta"
+    private val busy get() = job?.isActive == true
+
+    /** Asleep from 10 PM to 5 AM, sitting through midday and the evening, standing otherwise. */
+    private fun rest(hour: Int) = when (hour) {
+        in 5..9, in 14..17 -> Pose.STAND
+        in 10..13, in 18..21 -> Pose.SIT
+        else -> Pose.SLEEP
+    }
+
+    // ---- what happens to him ----
+
+    /** The home screen came into view. */
+    fun shown() {
+        if (visible) return
+        visible = true
+        val now = clock()
+        val first = next
+        next = null
+        val away = hiddenAt?.let { java.time.Duration.between(it, now).seconds } ?: Long.MAX_VALUE
+        run {
+            settle(now.hour)
+            if (first == null) delay(350)
+            when {
+                first == Next.WATER -> water()
+                first == Next.LISTEN -> listen(true)
+                first == Next.CHOOSE -> listen(false)
+                now.hour in 5..9 && store.wokeOn != now.toLocalDate().toString() -> { wake(now); if (waterDue(now)) water() }
+                waterDue(now) -> water()
+                actDue(now) -> act(now.hour)
+                away > 20 -> greet()
+            }
+        }
+    }
+
+    /** Another app, another screen or a locked phone: everything stops. */
+    fun hidden() {
+        if (!visible) return
+        visible = false
+        hiddenAt = clock()
+        stop()
+    }
+
+    /** Called once a minute while the home screen is showing. */
+    fun minute() {
+        val now = clock()
+        if (!visible || busy) return
+        when {
+            waterDue(now) -> run { water() }
+            actDue(now) -> run { act(now.hour) }
+            pose != rest(now.hour) -> run { go(rest(now.hour)); settle(now.hour) }
+        }
+    }
+
+    fun tapped(micAllowed: Boolean) {
+        when (bubble?.kind) {
+            Bubble.Kind.WATER -> answer(true)
+            Bubble.Kind.LISTEN, Bubble.Kind.TALK -> { stop(); run { back() } }
+            null -> run { listen(micAllowed) }
+        }
+    }
+
+    fun answer(drank: Boolean) { answered?.complete(drank) }
+    fun ask(question: String) { asked?.complete(question) }
+    fun close() { stop(); if (visible) run { back() } }
+
+    private fun waterDue(now: LocalDateTime) = store.water.isDue(now, store.waterAnswered)
+    private fun actDue(now: LocalDateTime): Boolean {
+        val s = now.atZone(java.time.ZoneId.systemDefault()).toEpochSecond() - store.actedAt
+        return s < 0 || s >= store.actEvery * 60L
+    }
+
+    private fun acted() { store.actedAt = clock().atZone(java.time.ZoneId.systemDefault()).toEpochSecond() }
+
+    private fun run(block: suspend () -> Unit) {
+        val old = job
+        job = scope.launch {
+            old?.cancel(); old?.join()
+            try { block() } catch (e: CancellationException) { throw e } finally { answered = null; asked = null }
+        }
+    }
+
+    private fun stop() {
+        job?.cancel()
+        voice.stop()
+        bubble = null
+        guestWho = null
+        guest.image = null
+        boy.x = 0f
+    }
+
+    // ---- moving ----
+
+    private suspend fun still(f: Figure, clip: String, frame: Int = 0) { frames.get(clip).getOrNull(frame)?.let { f.image = it } }
+
+    private suspend fun play(clip: String, f: Figure = boy, back: Boolean = false, fps: Int = 15, each: suspend (Int) -> Unit = {}) {
+        val list = frames.get(clip)
+        if (list.isEmpty()) delay(100) // never spin if pictures are missing
+        for (i in if (back) list.indices.reversed() else list.indices) {
+            f.image = list[i]
+            each(i)
+            delay(1000L / fps)
+        }
+    }
+
+    private suspend fun walk(f: Figure, clip: String, to: Float, step: Float) {
+        val list = frames.get(clip)
+        if (list.isEmpty()) { f.x = to; return }
+        var i = 0
+        while (abs(to - f.x) > step) {
+            f.image = list[i++ % list.size]
+            f.x += step * sign(to - f.x)
+            delay(66)
+        }
+        f.x = to
+    }
+
+    private suspend fun fadeBed(to: Float) { val from = bed; for (i in 1..6) { bed = from + (to - from) * i / 6; delay(40) } }
+
+    /** Put him in his resting place for this hour, without moving. */
+    private suspend fun settle(hour: Int) {
+        pose = rest(hour)
+        boy.x = 0f
+        still(boy, when (pose) { Pose.STAND -> "stand"; Pose.SIT -> "sit"; Pose.SLEEP -> "sleep" })
+        bed = 0f
+        lamp = if (hour in 18..21) Lamp.LIT else Lamp.NONE
+    }
+
+    private suspend fun go(to: Pose) {
+        if (pose == to) return
+        when (pose) {
+            Pose.SLEEP -> { bed = 1f; play("rise"); pose = Pose.STAND; still(boy, "stand"); fadeBed(0f) }
+            Pose.SIT -> { play("up"); pose = Pose.STAND; still(boy, "stand") }
+            Pose.STAND -> Unit
+        }
+        if (to == Pose.SIT) { play("up", back = true); still(boy, "sit"); pose = Pose.SIT }
+        if (to == Pose.SLEEP) { fadeBed(1f); play("rise", back = true); still(boy, "sleep"); bed = 0f; pose = Pose.SLEEP }
+    }
+
+    private suspend fun back() { val h = clock().hour; go(rest(h)); settle(h) }
+
+    // ---- what he does by himself ----
+
+    private suspend fun wake(now: LocalDateTime) {
+        store.wokeOn = now.toLocalDate().toString()
+        still(boy, "sleep")
+        delay(700)
+        bed = 1f
+        play("wake") { if (it == 16) bed = 0f else if (it in 12..15) bed = (16 - it) / 5f }
+        pose = Pose.STAND
+        still(boy, "stand")
+        acted()
+    }
+
+    /** A small thing that fits the hour. */
+    private suspend fun act(hour: Int) {
+        acted()
+        go(rest(hour)); settle(hour)
+        when (hour) {
+            5 -> play("stretch", fps = 11)
+            in 6..9 -> stroll()
+            in 10..13 -> { repeat(4) { play("fan", fps = 14) }; still(boy, "sit") }
+            in 14..17 -> { repeat(4) { play("ball", fps = 18) }; still(boy, "stand") }
+            in 18..21 -> { lamp = Lamp.OFF; play("light", fps = 10) { if (it == 8) lamp = Lamp.LIT }; lamp = Lamp.LIT; still(boy, "sit") }
+            else -> { play("stir", fps = 9); still(boy, "sleep") }
+        }
+        settle(hour)
+    }
+
+    /** Here and there: to the right, a look around, and back to his spot. */
+    private suspend fun stroll() {
+        play("turnr"); walk(boy, "walkr", room, STEP); play("turnr", back = true)
+        still(boy, "stand"); delay(600)
+        play("turnl"); walk(boy, "walkl", 0f, STEP); play("turnl", back = true)
+        still(boy, "stand")
+    }
+
+    private suspend fun greet() {
+        when (pose) {
+            Pose.STAND -> { play("wave"); still(boy, "stand") }
+            Pose.SIT -> { play("wavesit"); still(boy, "sit") }
+            Pose.SLEEP -> { play("stir", fps = 9); still(boy, "sleep") }
+        }
+    }
+
+    // ---- water ----
+
+    private suspend fun water() = coroutineScope {
+        val reply = CompletableDeferred<Boolean?>()
+        go(Pose.STAND)
+        answered = reply
+        val (ta, en) = waterLine(clock().hour)
+        bubble = Bubble(Bubble.Kind.WATER, Who.BOY, ta, en)
+        val speech = launch { speak(Who.BOY, listOf(if (tamil) Line(ta, true) else Line(en, false))) }
+        var n = 0
+        while (n++ < 3 && !reply.isCompleted) play("dance")
+        play("offer")
+        val drank = withTimeoutOrNull(30_000) { reply.await() }
+        speech.cancel()
+        store.waterAnswered = clock()
+        acted()
+        when (drank) {
+            true -> {
+                bubble = Bubble(Bubble.Kind.TALK, Who.BOY, "சூப்பர்! ரொம்ப சந்தோஷம்.", "Super! See you next time.")
+                play("drink", fps = 12)
+                val s = launch { speak(Who.BOY, listOf(if (tamil) Line("சூப்பர்! ரொம்ப சந்தோஷம்.", true) else Line("Super! See you next time.", false))) }
+                repeat(2) { play("cheer") }
+                still(boy, "stand"); delay(900); s.cancel()
+            }
+            false -> {
+                bubble = Bubble(Bubble.Kind.TALK, Who.BOY, "சரி, அப்புறம் வரேன்.", "Okay. I’ll ask you later.")
+                play("sad", fps = 10)
+                val s = launch { speak(Who.BOY, listOf(if (tamil) Line("சரி, அப்புறம் கேட்கிறேன்.", true) else Line("Okay. I’ll ask you later.", false))) }
+                delay(2000); play("sad", back = true); play("offer", back = true); s.cancel()
+            }
+            null -> play("offer", back = true)
+        }
+        voice.stop()
+        bubble = null
+        still(boy, "stand")
+        back()
+    }
+
+    private fun waterLine(hour: Int) = when (hour) {
+        in 4..9 -> "காலை வணக்கம்! தண்ணீர் குடிங்க." to "Good morning! Time to drink water."
+        in 10..13 -> "வெயில் அதிகம், தண்ணீர் குடிங்க!" to "It’s hot! Time to drink water."
+        in 14..17 -> "வாங்க, தண்ணீர் குடிக்கலாம்!" to "Come on, it’s time to drink water!"
+        in 18..20 -> "சாயங்காலம் ஆச்சு, தண்ணீர் குடிங்க!" to "Good evening! Time to drink water."
+        else -> "தூங்கும் முன் கொஞ்சம் தண்ணீர்!" to "Time to drink water before you sleep."
+    }
+
+    // ---- listening and answering ----
+
+    private suspend fun listen(micAllowed: Boolean) {
+        go(Pose.STAND)
+        val question = CompletableDeferred<String>()
+        asked = question
+        val chips = if (tamil) listOf("நேரம் என்ன?", "திருக்குறள்", "நல்ல நேரம்", "இன்று என்ன நாள்?") else listOf("What’s the time?", "Thirukkural", "Nalla neram", "What’s the date?")
+        fun show(title: String, body: String) { bubble = Bubble(Bubble.Kind.LISTEN, Who.BOY, title, body, chips) }
+        val listening = if (tamil) "கேட்கிறேன்…" else "I’m listening…"
+        show(if (micAllowed) listening else if (tamil) "என்ன வேண்டும்?" else "What would you like to know?", "")
+        play("ear")
+        var heard: Heard? = if (!micAllowed) null else coroutineScope {
+            val mic = async { ear.listen(tamil) { show(listening, it) } }
+            select<Heard> { question.onAwait { Heard.Words(it) }; mic.onAwait { it } }.also { mic.cancel() }
+        }
+        if (heard == null || heard is Heard.Problem) {
+            (heard as? Heard.Problem)?.let { show(if (tamil) "மன்னிக்கவும்" else "Sorry", it.message) }
+            heard = withTimeoutOrNull(20_000) { question.await() }?.let { Heard.Words(it) }
+        }
+        play("ear", back = true)
+        still(boy, "stand")
+        when (heard) {
+            is Heard.Words -> tell(brain.answer(heard.text, clock(), tamil))
+            is Heard.Nothing -> {
+                bubble = Bubble(Bubble.Kind.TALK, Who.BOY, if (tamil) "கேட்கவில்லை" else "I didn’t hear you", if (tamil) "என்னைத் தட்டி மீண்டும் சொல்லுங்கள்." else "Tap me and say it again.")
+                play("shrug"); still(boy, "stand"); delay(1800)
+            }
+            else -> Unit
+        }
+        bubble = null
+        back()
+    }
+
+    private suspend fun tell(r: Reply) {
+        if (!r.understood) { play("shrug"); still(boy, "stand") }
+        val b = Bubble(Bubble.Kind.TALK, r.who, r.title, r.body)
+        if (r.who == Who.BOY) {
+            bubble = b
+            talk(boy, "talk", r)
+            still(boy, "stand")
+        } else {
+            val thatha = r.who == Who.THATHA
+            bubble = null
+            guest.mirrored = false
+            guest.x = guestStart
+            still(guest, if (thatha) "twalk" else "awalk")
+            guestWho = r.who
+            walk(guest, if (thatha) "twalk" else "awalk", 0f, if (thatha) .0283f else .0333f)
+            still(guest, if (thatha) "tstand" else "astand")
+            bubble = b
+            talk(guest, if (thatha) "ttalk" else "atalk", r)
+            still(guest, if (thatha) "tstand" else "astand")
+            delay(500)
+            bubble = null
+            guest.mirrored = true
+            walk(guest, if (thatha) "twalk" else "awalk", guestStart, if (thatha) .0283f else .0333f)
+            guestWho = null
+            guest.image = null
+        }
+        bubble = null
+    }
+
+    /** Move the mouth while the voice speaks; if it can't, keep the words up long enough to read. */
+    private suspend fun talk(f: Figure, clip: String, r: Reply) = coroutineScope {
+        val voiceDone = async { speak(r.who, r.say) }
+        while (!voiceDone.isCompleted) play(clip, f, fps = 13)
+        if (!voiceDone.await()) {
+            repeat(2) { play(clip, f, fps = 13) }
+            still(f, when (f) { boy -> "stand"; else -> if (r.who == Who.THATHA) "tstand" else "astand" })
+            delay((1200L + r.body.length * 55L).coerceAtMost(16_000))
+        } else delay(700)
+    }
+
+    private suspend fun speak(who: Who, lines: List<Line>): Boolean = store.aloud && voice.allowed() && voice.say(who, lines)
+
+    private companion object { const val STEP = .0333f }
+}

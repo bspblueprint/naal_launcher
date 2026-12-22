@@ -1,0 +1,107 @@
+package com.bspblueprint.naal
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.lifecycleScope
+import com.bspblueprint.naal.apps.Apps
+import com.bspblueprint.naal.calendar.TamilCalendar
+import com.bspblueprint.naal.scene.ScenePainter
+import com.bspblueprint.naal.stage.Frames
+import com.bspblueprint.naal.stage.Stage
+import com.bspblueprint.naal.talk.Brain
+import com.bspblueprint.naal.talk.Ear
+import com.bspblueprint.naal.talk.Kurals
+import com.bspblueprint.naal.talk.Line
+import com.bspblueprint.naal.talk.Voice
+import com.bspblueprint.naal.talk.Who
+import com.bspblueprint.naal.ui.Home
+import com.bspblueprint.naal.ui.Looks
+import com.bspblueprint.naal.ui.css
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+
+class MainActivity : ComponentActivity() {
+    private val home = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private lateinit var apps: Apps
+    private lateinit var voice: Voice
+    private lateinit var frames: Frames
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        val store = Store.of(this)
+        apps = Apps(this, lifecycleScope, store)
+        apps.start()
+        voice = Voice(this)
+        frames = Frames(assets)
+        val kurals by lazy { Kurals.load(this) }
+        val painter = ScenePainter(applicationContext)
+        val stage = Stage(lifecycleScope, store, frames, voice, Ear(this), Brain { kurals })
+
+        setContent {
+            val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            val resumed = state.isAtLeast(Lifecycle.State.RESUMED)
+            val now by produceState(LocalDateTime.now(), resumed) {
+                while (resumed) { value = LocalDateTime.now(); delay(60_000 - System.currentTimeMillis() % 60_000 + 30) }
+            }
+            // dark status bar icons over the light months, white ones over the dark
+            val ink = css(Looks[remember(now.toLocalDate()) { TamilCalendar.tamil(now.toLocalDate()).month }].ink)
+            LaunchedEffect(ink) { WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = ink.red + ink.green + ink.blue < 1.5f }
+
+            val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> stage.next = if (ok) Stage.Next.LISTEN else Stage.Next.CHOOSE }
+            MaterialTheme {
+                Home(
+                    store, apps, stage, frames, painter, now, resumed, home,
+                    onSay = { word ->
+                        lifecycleScope.launch { if (!voice.say(Who.AKKA, listOf(Line(word, true)))) Toast.makeText(this@MainActivity, "This phone has no Tamil voice yet. Add it in Settings, Phone’s voices.", Toast.LENGTH_LONG).show() }
+                    },
+                    onBoy = {
+                        val allowed = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        // the phone's own question about the microphone comes up the first time he is tapped
+                        if (stage.bubble != null || allowed || (store.micAsked && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO))) stage.tapped(allowed)
+                        else { store.micAsked = true; mic.launch(Manifest.permission.RECORD_AUDIO) }
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) home.tryEmit(Unit)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) frames.trim()
+    }
+
+    override fun onDestroy() {
+        apps.stop()
+        voice.close()
+        super.onDestroy()
+    }
+
+}
