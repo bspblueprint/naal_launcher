@@ -123,6 +123,25 @@ shot("09-settings-more")
 home()
 time.sleep(1.5)
 
+print("--- a narrower screen with large text, like many real phones")
+sh("wm density 540; settings put system font_scale 1.3")
+time.sleep(4)
+home()
+time.sleep(3)
+shot("15-large-home")
+sh("input swipe 540 2000 540 700 250")
+time.sleep(1.5)
+shot("16-large-apps")
+if tap("Naal settings"):
+    time.sleep(1)
+    shot("17-large-settings")
+    sh("input swipe 540 1900 540 500 400")
+    time.sleep(1)
+    shot("18-large-settings-more")
+home()
+sh("wm density reset; settings put system font_scale 1.0")
+time.sleep(4)
+
 print("--- talking to him")
 if tap("Talk to him"):
     time.sleep(1.5)
@@ -180,6 +199,8 @@ log = adb("logcat", "-d", check=False).decode("utf8", "replace")
 crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8", "replace").split("\n") if "beginning of" not in l and l.strip()] + [l for l in log.split("\n") if f"ANR in {PKG}" in l]
 mine = [l for l in log.split("\n") if "AndroidRuntime" in l or "chromium" in l]
 open(f"{OUT}/log.txt", "w").write("\n".join(mine[-300:]))
+print("\n".join(l.split("Naal")[-1] for l in log.split("\n") if " played " in l or "the voice stopped" in l))
+print(sh(f"dumpsys gfxinfo {PKG} | grep -E 'Total frames|Janky frames|percentile' | head -8"))
 print("memory:", sh(f"dumpsys meminfo {PKG} | grep -E 'TOTAL( PSS)?:?'").strip()[:200])
 if crash:
     print("\n".join(crash[:80]))

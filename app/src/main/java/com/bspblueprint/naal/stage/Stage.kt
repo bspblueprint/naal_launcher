@@ -1,5 +1,7 @@
 package com.bspblueprint.naal.stage
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +12,7 @@ import com.bspblueprint.naal.talk.Brain
 import com.bspblueprint.naal.talk.Ear
 import com.bspblueprint.naal.talk.Heard
 import com.bspblueprint.naal.talk.Line
+import com.bspblueprint.naal.talk.Quiet
 import com.bspblueprint.naal.talk.Reply
 import com.bspblueprint.naal.talk.Voice
 import com.bspblueprint.naal.talk.Who
@@ -25,6 +28,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.sign
 
 /** One person on the street: the picture showing now, and how far they are from their own spot, in the units of the 3D world. */
@@ -37,7 +41,7 @@ class Figure {
 enum class Lamp { NONE, OFF, LIT }
 
 /** The words over the picture. */
-data class Bubble(val kind: Kind, val who: Who, val title: String, val body: String, val chips: List<String> = emptyList()) {
+data class Bubble(val kind: Kind, val who: Who, val title: String, val body: String, val chips: List<String> = emptyList(), val note: String = "") {
     enum class Kind { TALK, WATER, LISTEN }
 }
 
@@ -64,6 +68,9 @@ class Stage(
     /** How far he can wander to the right, and how far off the screen a guest starts; set from the size of the picture. */
     var room = .8f
     var guestStart = .9f
+
+    /** True once the street behind them has been drawn. Drawing it for the first time keeps a slow phone busy, so he waits for it. */
+    var streetReady = false
 
     private enum class Pose { STAND, SIT, SLEEP }
 
@@ -100,6 +107,7 @@ class Stage(
         val away = hiddenAt?.let { java.time.Duration.between(it, now).seconds } ?: Long.MAX_VALUE
         run {
             settle(now.hour)
+            withTimeoutOrNull(6000) { while (!streetReady) delay(50) }
             if (first == null) delay(350)
             when {
                 first == Next.WATER -> water()
@@ -171,26 +179,46 @@ class Stage(
 
     // ---- moving ----
 
-    private suspend fun still(f: Figure, clip: String, frame: Int = 0) { frames.get(clip).getOrNull(frame)?.let { f.image = it } }
+    private suspend fun still(f: Figure, clip: String) { frames.one(clip)?.let { f.image = it } }
 
-    private suspend fun play(clip: String, f: Figure = boy, back: Boolean = false, fps: Int = 15, each: suspend (Int) -> Unit = {}) {
-        val list = frames.get(clip)
-        if (list.isEmpty()) delay(100) // never spin if pictures are missing
-        for (i in if (back) list.indices.reversed() else list.indices) {
-            f.image = list[i]
-            each(i)
-            delay(1000L / fps)
+    /** Shows the clip once, in real time. [each] gets how far it has come, 0 to 1. */
+    private suspend fun play(clip: String, f: Figure = boy, back: Boolean = false, fps: Int = 30, each: (Float) -> Unit = {}) {
+        val list = frames.clip(clip)
+        if (list.isEmpty()) { delay(100); return } // never spin if pictures are missing
+        fun at(i: Int) = list[if (back) list.lastIndex - i else i]
+        at(0).await()
+        val pace = Pace(list.size, fps)
+        val start = SystemClock.elapsedRealtime()
+        fun ms() = SystemClock.elapsedRealtime() - start
+        var i: Int? = 0
+        var shown = 0
+        while (i != null) {
+            at(i).await()?.let { f.image = it }
+            each(if (list.size > 1) i / (list.size - 1f) else 1f)
+            shown++
+            val next = pace.next(i, ms())
+            delay(pace.wait(next ?: list.size, ms()))
+            i = next
         }
+        Log.d("Naal", "played $clip: $shown of ${list.size} pictures in ${ms()} ms")
     }
 
+    /** [step] is how far one picture of the walk goes. */
     private suspend fun walk(f: Figure, clip: String, to: Float, step: Float) {
-        val list = frames.get(clip)
+        val list = frames.clip(clip)
         if (list.isEmpty()) { f.x = to; return }
-        var i = 0
-        while (abs(to - f.x) > step) {
-            f.image = list[i++ % list.size]
-            f.x += step * sign(to - f.x)
-            delay(66)
+        val from = f.x
+        val pace = Pace(ceil(abs(to - from) / step).toInt() + 1, 30)
+        list[0].await()
+        val start = SystemClock.elapsedRealtime()
+        fun ms() = SystemClock.elapsedRealtime() - start
+        var i: Int? = 0
+        while (i != null) {
+            list[i % list.size].await()?.let { f.image = it }
+            f.x = from + sign(to - from) * minOf(step * i, abs(to - from))
+            val next = pace.next(i, ms())
+            if (next != null) delay(pace.wait(next, ms()))
+            i = next
         }
         f.x = to
     }
@@ -226,7 +254,7 @@ class Stage(
         still(boy, "sleep")
         delay(700)
         bed = 1f
-        play("wake") { if (it == 16) bed = 0f else if (it in 12..15) bed = (16 - it) / 5f }
+        play("wake") { bed = ((.64f - it) / .16f).coerceIn(0f, 1f) }
         pose = Pose.STAND
         still(boy, "stand")
         acted()
@@ -237,12 +265,12 @@ class Stage(
         acted()
         go(rest(hour)); settle(hour)
         when (hour) {
-            5 -> play("stretch", fps = 11)
+            5 -> play("stretch", fps = 22)
             in 6..9 -> stroll()
-            in 10..13 -> { repeat(4) { play("fan", fps = 14) }; still(boy, "sit") }
-            in 14..17 -> { repeat(4) { play("ball", fps = 18) }; still(boy, "stand") }
-            in 18..21 -> { lamp = Lamp.OFF; play("light", fps = 10) { if (it == 8) lamp = Lamp.LIT }; lamp = Lamp.LIT; still(boy, "sit") }
-            else -> { play("stir", fps = 9); still(boy, "sleep") }
+            in 10..13 -> { repeat(4) { play("fan", fps = 28) }; still(boy, "sit") }
+            in 14..17 -> { repeat(4) { play("ball", fps = 36) }; still(boy, "stand") }
+            in 18..21 -> { lamp = Lamp.OFF; play("light", fps = 20) { if (it >= .6f) lamp = Lamp.LIT }; lamp = Lamp.LIT; still(boy, "sit") }
+            else -> { play("stir", fps = 18); still(boy, "sleep") }
         }
         settle(hour)
     }
@@ -259,7 +287,7 @@ class Stage(
         when (pose) {
             Pose.STAND -> { play("wave"); still(boy, "stand") }
             Pose.SIT -> { play("wavesit"); still(boy, "sit") }
-            Pose.SLEEP -> { play("stir", fps = 9); still(boy, "sleep") }
+            Pose.SLEEP -> { play("stir", fps = 18); still(boy, "sleep") }
         }
     }
 
@@ -282,14 +310,14 @@ class Stage(
         when (drank) {
             true -> {
                 bubble = Bubble(Bubble.Kind.TALK, Who.BOY, "சூப்பர்! ரொம்ப சந்தோஷம்.", "Super! See you next time.")
-                play("drink", fps = 12)
+                play("drink", fps = 24)
                 val s = launch { speak(Who.BOY, listOf(if (tamil) Line("சூப்பர்! ரொம்ப சந்தோஷம்.", true) else Line("Super! See you next time.", false))) }
                 repeat(2) { play("cheer") }
                 still(boy, "stand"); delay(900); s.cancel()
             }
             false -> {
                 bubble = Bubble(Bubble.Kind.TALK, Who.BOY, "சரி, அப்புறம் வரேன்.", "Okay. I’ll ask you later.")
-                play("sad", fps = 10)
+                play("sad", fps = 20)
                 val s = launch { speak(Who.BOY, listOf(if (tamil) Line("சரி, அப்புறம் கேட்கிறேன்.", true) else Line("Okay. I’ll ask you later.", false))) }
                 delay(2000); play("sad", back = true); play("offer", back = true); s.cancel()
             }
@@ -356,7 +384,7 @@ class Stage(
             guest.x = guestStart
             still(guest, if (thatha) "twalk" else "awalk")
             guestWho = r.who
-            walk(guest, if (thatha) "twalk" else "awalk", 0f, if (thatha) .0283f else .0333f)
+            walk(guest, if (thatha) "twalk" else "awalk", 0f, if (thatha) .01415f else .01665f)
             still(guest, if (thatha) "tstand" else "astand")
             bubble = b
             talk(guest, if (thatha) "ttalk" else "atalk", r)
@@ -364,7 +392,7 @@ class Stage(
             delay(500)
             bubble = null
             guest.mirrored = true
-            walk(guest, if (thatha) "twalk" else "awalk", guestStart, if (thatha) .0283f else .0333f)
+            walk(guest, if (thatha) "twalk" else "awalk", guestStart, if (thatha) .01415f else .01665f)
             guestWho = null
             guest.image = null
         }
@@ -373,16 +401,26 @@ class Stage(
 
     /** Move the mouth while the voice speaks; if it can't, keep the words up long enough to read. */
     private suspend fun talk(f: Figure, clip: String, r: Reply) = coroutineScope {
-        val voiceDone = async { speak(r.who, r.say) }
-        while (!voiceDone.isCompleted) play(clip, f, fps = 13)
+        val voiceDone = async { speak(r.who, r.say, asked = true) }
+        while (!voiceDone.isCompleted) play(clip, f, fps = 26)
         if (!voiceDone.await()) {
-            repeat(2) { play(clip, f, fps = 13) }
+            bubble = bubble?.copy(note = whyQuiet(r.say.any { it.tamil }))
+            repeat(2) { play(clip, f, fps = 26) }
             still(f, when (f) { boy -> "stand"; else -> if (r.who == Who.THATHA) "tstand" else "astand" })
             delay((1200L + r.body.length * 55L).coerceAtMost(16_000))
         } else delay(700)
     }
 
-    private suspend fun speak(who: Who, lines: List<Line>): Boolean = store.aloud && voice.allowed() && voice.say(who, lines)
+    /** He keeps quiet by himself on silent and vibrate, but someone who has [asked] gets an answer they can hear. */
+    private suspend fun speak(who: Who, lines: List<Line>, asked: Boolean = false): Boolean = store.aloud && (asked || voice.allowed()) && voice.say(who, lines)
 
-    private companion object { const val STEP = .0333f }
+    private fun whyQuiet(tamilWords: Boolean): String = if (!store.aloud) "" else when (voice.quiet) {
+        Quiet.NO_VOLUME -> "The media volume is at zero. Press volume up to hear the answer."
+        Quiet.NO_ENGINE -> "This phone has no working text-to-speech. Look in Naal’s settings, Phone’s voices."
+        Quiet.NO_LANGUAGE -> "This phone has no ${if (tamilWords) "Tamil" else "English"} voice yet. Add it in Naal’s settings, Phone’s voices."
+        Quiet.FAILED -> "The phone’s voice stopped working just now. Look in Naal’s settings, Phone’s voices."
+        null -> ""
+    }
+
+    private companion object { const val STEP = .01665f }
 }

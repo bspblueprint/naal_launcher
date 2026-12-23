@@ -7,65 +7,86 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
+/** Why nobody could be heard, so that the words on the screen can say it. */
+enum class Quiet { NO_ENGINE, NO_LANGUAGE, NO_VOLUME, FAILED }
+
 /** The phone's own offline voices. Each person has their own pitch and pace. */
 class Voice(private val context: Context) {
     private var tts: TextToSpeech? = null
-    private var ready = CompletableDeferred<Boolean>()
     private var done: CompletableDeferred<Unit>? = null
     private var last = ""
+    private var failed = false
     private val main = Handler(Looper.getMainLooper())
+    private val audio get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    private suspend fun engine(): TextToSpeech? {
-        if (tts == null) {
-            ready = CompletableDeferred()
-            tts = TextToSpeech(context.applicationContext) { ready.complete(it == TextToSpeech.SUCCESS) }
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                private fun end(id: String?) { main.post { if (id == last) done?.complete(Unit) } }
-                override fun onStart(id: String?) = Unit
-                override fun onDone(id: String?) = end(id)
-                @Deprecated("Deprecated in Java") override fun onError(id: String?) = end(id)
-                override fun onError(id: String?, code: Int) = end(id)
-                override fun onStop(id: String?, interrupted: Boolean) = end(id)
-            })
-        }
-        if (withTimeoutOrNull(6000) { ready.await() } == true) return tts
-        tts?.shutdown(); tts = null
-        return null
+    /** What went wrong the last time, or null if everything was said. */
+    var quiet: Quiet? = null; private set
+
+    private suspend fun open(engine: String?): TextToSpeech? {
+        val ready = CompletableDeferred<Boolean>()
+        val t = TextToSpeech(context.applicationContext, { ready.complete(it == TextToSpeech.SUCCESS) }, engine)
+        if (withTimeoutOrNull(5000) { ready.await() } != true) { t.shutdown(); return null }
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            private fun end(id: String?, bad: Boolean = false) { main.post { if (bad) failed = true; if (id == last) done?.complete(Unit) } }
+            override fun onStart(id: String?) = Unit
+            override fun onDone(id: String?) = end(id)
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) = end(id, true)
+            override fun onError(id: String?, code: Int) { Log.w("Naal", "the voice stopped with error $code"); end(id, true) }
+            override fun onStop(id: String?, interrupted: Boolean) = end(id)
+        })
+        return t
     }
 
-    /** On silent or vibrate he keeps quiet and only shows the words. */
-    fun allowed(): Boolean = (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode == AudioManager.RINGER_MODE_NORMAL
+    /** The phone's chosen speech engine, or Google's when the chosen one doesn't start. */
+    private suspend fun engine(): TextToSpeech? = tts ?: (open(null) ?: open(GOOGLE)).also { tts = it }
 
-    /** Says the lines and returns when they are finished. False if this phone couldn't say all of them. */
+    private fun TextToSpeech.use(tamil: Boolean): Boolean {
+        val wants = if (tamil) listOf(Locale("ta", "IN"), Locale("ta")) else listOf(Locale("en", "IN"), Locale.UK, Locale.US, Locale.ENGLISH)
+        val want = wants.firstOrNull { runCatching { setLanguage(it) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE } ?: return false
+        // stay offline where this language has an offline voice
+        runCatching { voices?.filter { it.locale.language == want.language && !it.isNetworkConnectionRequired && "notInstalled" !in it.features }?.let { v ->
+            (v.firstOrNull { it.locale.country == want.country } ?: v.firstOrNull())?.let { pick -> if (voice?.isNetworkConnectionRequired != false) voice = pick }
+        } }
+        return true
+    }
+
+    /** True unless the phone is on silent or vibrate. What he says by himself waits for that; an answer to a tap doesn't. */
+    fun allowed(): Boolean = audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
+
+    /** Says the lines and returns when they are finished. False if this phone couldn't say all of them; [quiet] then says why. */
     suspend fun say(who: Who, lines: List<Line>): Boolean {
-        val t = engine() ?: return false
+        quiet = null
+        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) { quiet = Quiet.NO_VOLUME; return false }
+        var t = engine() ?: run { quiet = Quiet.NO_ENGINE; return false }
+        // the phone maker's own engine often has no Tamil; Google's may
+        if (lines.any { !t.use(it.tamil) } && t.defaultEngine != GOOGLE) open(GOOGLE)?.let { g ->
+            if (lines.all { l -> g.use(l.tamil) }) { t.shutdown(); tts = g; t = g } else g.shutdown()
+        }
         t.stop()
         val (pitch, rate) = when (who) { Who.BOY -> 1.45f to 1f; Who.AKKA -> 1.12f to 1f; Who.THATHA -> .72f to .86f }
         t.setPitch(pitch); t.setSpeechRate(rate)
-        var all = true
         val wait = CompletableDeferred<Unit>()
         done = wait
         last = ""
+        failed = false
         var queued = 0
         for ((i, l) in lines.withIndex()) {
-            val want = if (l.tamil) Locale("ta", "IN") else Locale("en", "IN")
-            if (t.setLanguage(want) < TextToSpeech.LANG_AVAILABLE) { all = false; continue }
-            // stay offline where this language has an offline voice
-            runCatching { t.voices?.filter { it.locale.language == want.language && !it.isNetworkConnectionRequired && "notInstalled" !in it.features }?.let { v ->
-                (v.firstOrNull { it.locale.country == want.country } ?: v.firstOrNull())?.let { pick -> if (t.voice?.isNetworkConnectionRequired == true) t.voice = pick }
-            } }
+            if (!t.use(l.tamil)) { quiet = Quiet.NO_LANGUAGE; continue }
             val id = "naal-${System.nanoTime()}-$i"
-            if (t.speak(l.text, if (queued == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle(), id) == TextToSpeech.SUCCESS) { last = id; queued++ } else all = false
+            if (t.speak(l.text, if (queued == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle(), id) == TextToSpeech.SUCCESS) { last = id; queued++ } else quiet = Quiet.FAILED
         }
         if (queued == 0) return false
-        withTimeoutOrNull(60_000) { wait.await() }
-        return all
+        if (withTimeoutOrNull(60_000) { wait.await() } == null || failed) quiet = Quiet.FAILED
+        return quiet == null
     }
 
     fun stop() { tts?.stop(); done?.complete(Unit) }
     fun close() { stop(); tts?.shutdown(); tts = null }
+
+    private companion object { const val GOOGLE = "com.google.android.tts" }
 }

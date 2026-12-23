@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -98,7 +99,7 @@ fun Picture(
     val unit = max(h / HIGH, w / WIDE)
     var scene by remember { mutableStateOf<Scene?>(null) }
     val scale = ((unit * density.density * 10).roundToInt() / 10f).coerceIn(1f, 2.4f)
-    LaunchedEffect(date, part, scale) { painter.get(date, part, scale)?.let { scene = it; onScene(it) } }
+    LaunchedEffect(date, part, scale) { painter.get(date, part, scale)?.let { scene = it; onScene(it) }; stage.streetReady = true }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(skies[part].map { Color(it) })))
     Crossfade(scene, animationSpec = tween(800), label = "scene") { s ->
@@ -118,12 +119,12 @@ fun Picture(
     }
     val wet = remember(date) { TamilCalendar.isWet(date) }
     val light = remember(part, wet) { daylight(part, wet) }
-    val lampOff by produceState<ImageBitmap?>(null) { value = frames.get("lampoff").firstOrNull() }
-    val lampLit by produceState<ImageBitmap?>(null) { value = frames.get("lampon").firstOrNull() }
-    val bedImage by produceState<ImageBitmap?>(null) { value = frames.get("bed").firstOrNull() }
+    val lampOff by produceState<ImageBitmap?>(null) { value = frames.one("lampoff") }
+    val lampLit by produceState<ImageBitmap?>(null) { value = frames.one("lampon") }
+    val bedImage by produceState<ImageBitmap?>(null) { value = frames.one("bed") }
 
-    // drawing reads the frame, so a moving person redraws only this layer
-    Canvas(Modifier.fillMaxSize().clipToBounds()) {
+    // drawing reads the frame, and the people have a layer of their own, so a moving person redraws nothing else
+    Canvas(Modifier.fillMaxSize().graphicsLayer { clip = true }) {
         fun at(image: ImageBitmap?, x: Float, size: Float, filter: ColorFilter?, alpha: Float = 1f, mirrored: Boolean = false) {
             if (image == null || alpha <= 0f) return
             person(image, x.dp.toPx(), feet.dp.toPx(), size.dp.toPx(), filter, alpha, mirrored)
@@ -166,7 +167,7 @@ private fun DrawScope.person(image: ImageBitmap, x: Float, feet: Float, size: Fl
     scale(if (mirrored) -1f else 1f, 1f, Offset(x, feet)) {
         drawImage(
             image, IntOffset.Zero, IntSize(image.width, image.height), IntOffset((x - size / 2).roundToInt(), (feet - size * FEET).roundToInt()), IntSize(s, s),
-            alpha = alpha, colorFilter = filter, filterQuality = FilterQuality.Medium,
+            alpha = alpha, colorFilter = filter, filterQuality = FilterQuality.Low,
         )
     }
 }
@@ -191,6 +192,7 @@ private fun SpeechBubble(b: Bubble, stage: Stage, head: Float, speaker: Float) {
     ) {
         Txt(b.title, 17.5f, ink, weight = FontWeight.W700, family = Baloo, line = 1.25f)
         if (b.body.isNotEmpty()) Txt(b.body, if (b.body.length > 220) 13.5f else 15f, ink, Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()), line = 1.32f)
+        if (b.note.isNotEmpty()) Txt(b.note, 13.5f, Color(0xFF9A1C16), weight = FontWeight.W600, line = 1.25f)
         if (b.kind == Bubble.Kind.WATER) Row(Modifier.padding(top = 4.dp).widthIn(max = 300.dp), Arrangement.spacedBy(8.dp)) {
             Pill("I drank", Color(0xFF1E6A35), Color.White, Modifier.weight(1f), Color(0xFF1E6A35)) { stage.answer(true) }
             Pill("Not now", paper, Color(0xFF6B3A1A), Modifier.weight(1f), Color(0xFFB98A5A)) { stage.answer(false) }

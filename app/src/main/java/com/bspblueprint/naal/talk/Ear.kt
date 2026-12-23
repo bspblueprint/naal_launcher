@@ -52,7 +52,7 @@ class Ear(private val context: Context) {
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> Heard.Nothing
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> Heard.Problem("The microphone isn’t allowed for speech-to-text. Tap a question instead.")
-                else -> Heard.Problem("Offline ${if (tamil) "Tamil" else "English (India)"} isn’t on this phone yet. Add it in the Google app: Settings, Voice, Offline speech recognition.")
+                else -> Heard.Problem("This phone can’t listen in ${if (tamil) "Tamil" else "English"} without the internet. Tap a question instead.")
             },
         )
         override fun onReadyForSpeech(b: Bundle?) = Unit
