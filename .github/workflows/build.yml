@@ -88,6 +88,8 @@ jobs:
         if: github.event_name != 'push'
         run: |
           ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+          # a release has no part for the test phone, so it is this much smaller
+          cp out/*.apk phone.apk; zip -qd phone.apk "lib/x86_64/*"; echo "RELEASE SIZE $(stat -c %s phone.apk)"
           mkdir -p listen; cp app/build/outputs/apk/debug/app-debug.apk listen/app.apk; cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk listen/test.apk
 
       - uses: actions/upload-artifact@v4
