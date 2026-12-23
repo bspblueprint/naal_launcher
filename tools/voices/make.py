@@ -81,10 +81,16 @@ class Voice:
         text = spoken(text)
         if text[-1] not in ".,!?":
             text += ","  # so that it sounds as if more is coming
+        # a single word comes out hurried, so it is spoken after another one, which is cut away again
+        lead = [self.ids[x] for x in "வணக்கம், "] if " " not in text else []
         self.net.length_scale = slow * higher
-        ids = torch.tensor([[self.ids[x] for x in text if x in self.ids]])
-        mel = self.net.inference(ids, {"d_vectors": None, "speaker_ids": torch.tensor([speaker])})["model_outputs"]
-        y = self.gen.inference(mel.transpose(1, 2)).squeeze().numpy()
+        ids = torch.tensor([lead + [self.ids[x] for x in text if x in self.ids]])
+        out = self.net.inference(ids, {"d_vectors": None, "speaker_ids": torch.tensor([speaker])})
+        y = self.gen.inference(out["model_outputs"].transpose(1, 2)).squeeze().numpy()
+        if lead:
+            timing = out["alignments"].squeeze(0)
+            timing = timing if timing.shape[0] == ids.shape[1] else timing.T
+            y = y[max(0, int(timing[:len(lead)].sum()) - 1) * 256:]
         f = Fraction(higher).limit_denominator(50)
         y = resample_poly(y, f.denominator, f.numerator)
         # cut the silence at both ends; the app adds its own
