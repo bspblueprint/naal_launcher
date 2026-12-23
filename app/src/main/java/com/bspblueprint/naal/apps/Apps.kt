@@ -45,11 +45,16 @@ class Apps(private val context: Context, private val scope: CoroutineScope, priv
     private var job: Job? = null
 
     var all by mutableStateOf<List<App>>(emptyList()); private set
+    var byKey by mutableStateOf<Map<String, App>>(emptyMap()); private set
     /** Goes up when icons may have changed. */
     var version by mutableIntStateOf(0); private set
 
     private val watcher = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(p: String, u: UserHandle) = load()
+        override fun onPackageRemoved(p: String, u: UserHandle) {
+            val user = "#" + users.getSerialNumberForUser(u)
+            store.desk = store.desk.without { it.startsWith("$p/") && it.endsWith(user) }
+            load()
+        }
         override fun onPackageAdded(p: String, u: UserHandle) = load()
         override fun onPackageChanged(p: String, u: UserHandle) = load()
         override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, replacing: Boolean) = load()
@@ -87,6 +92,7 @@ class Apps(private val context: Context, private val scope: CoroutineScope, priv
             }
             icons.clear()
             all = found
+            byKey = found.associateBy { it.key }
             version++
             if (store.home == null && found.isNotEmpty()) store.home = withContext(Dispatchers.Default) { firstHome(found) }
         }
@@ -99,18 +105,6 @@ class Apps(private val context: Context, private val scope: CoroutineScope, priv
             infos[app.key]?.getBadgedIcon(context.resources.displayMetrics.densityDpi)?.toBitmap(px, px)?.asImageBitmap()
         }.getOrNull()?.also { icons[app.key] = it }
     }
-
-    fun home(): List<App> { val by = all.associateBy { it.key }; return store.home.orEmpty().mapNotNull { by[it] } }
-
-    fun pin(app: App): Boolean {
-        val now = home().map { it.key }
-        if (app.key in now) return true
-        if (now.size >= Store.HOME_SLOTS) return false
-        store.home = now + app.key
-        return true
-    }
-
-    fun unpin(app: App) { store.home = store.home.orEmpty() - app.key }
 
     fun open(app: App, from: Rect?, options: Bundle?) = attempt { service.startMainActivity(app.component, app.user, from, options) }
     fun details(app: App) = attempt { service.startAppDetailsActivity(app.component, app.user, null, null) }
