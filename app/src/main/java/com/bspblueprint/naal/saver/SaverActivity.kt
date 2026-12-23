@@ -50,14 +50,14 @@ class SaverActivity : ComponentActivity() {
         setContent { Saver(Store.of(this), frames, ScenePainter(applicationContext), voice, Ear(this)) }
     }
 
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean { if (e.actionMasked == MotionEvent.ACTION_UP) { closedAt = SystemClock.elapsedRealtime(); finish() }; return true }
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean { if (e.actionMasked == MotionEvent.ACTION_UP) { if (intent.getBooleanExtra(CHARGING, false)) closedAt = SystemClock.elapsedRealtime(); finish() }; return true }
     override fun onStop() { super.onStop(); finish() }
     override fun onDestroy() { voice.close(); super.onDestroy() }
 
     companion object {
         const val CHARGING = "charging"
         private const val HALF_HOUR = 30 * 60_000L
-        /** When a touch last closed it, on the phone's running clock. */
+        /** When a touch last closed the one that the charger opened, on the phone's running clock. */
         var closedAt = Long.MIN_VALUE / 2; private set
     }
 }

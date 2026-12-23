@@ -69,6 +69,23 @@ object LockPicture {
     fun nextChange(now: LocalDateTime): LocalDateTime =
         hours.map { now.toLocalDate().atTime(it, 0) }.firstOrNull { it > now } ?: now.toLocalDate().plusDays(1).atStartOfDay()
 
+    /** The next street is painted while the home screen is open, so that in the background only the finished picture has to be put up. */
+    private var painted = ""
+    suspend fun prepare(context: Context, store: Store) {
+        val at = nextChange(LocalDateTime.now())
+        val part = TamilCalendar.part(at.hour)
+        val key = "${at.toLocalDate()}-$part"
+        if (store.lockPicture && painted != key && ScenePainter(context.applicationContext).get(at.toLocalDate(), part, scale(size(context))) != null) painted = key
+    }
+
+    /** The screen's width and height, held upright. */
+    private fun size(context: Context): Pair<Int, Int> {
+        val m = DisplayMetrics().also { @Suppress("DEPRECATION") context.applicationContext.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(it) }
+        return min(m.widthPixels, m.heightPixels) to max(m.widthPixels, m.heightPixels)
+    }
+
+    private fun scale(size: Pair<Int, Int>) = max(size.second * (END - TOP) / 551f, size.first / 1000f).coerceIn(1f, 2.6f)
+
     /** Puts the picture for now on the lock screen, unless it is there already, and asks to be woken for the next one. */
     suspend fun refresh(context: Context, store: Store): Result = one.withLock {
         if (!store.lockPicture) return Result.LATER
@@ -80,11 +97,9 @@ object LockPicture {
         if (store.lockShown == key) return Result.DONE
         val wallpapers = WallpaperManager.getInstance(app)
         if (!wallpapers.isWallpaperSupported || !wallpapers.isSetWallpaperAllowed) return Result.REFUSED
-        val screen = DisplayMetrics().also { @Suppress("DEPRECATION") app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(it) }
-        val w = min(screen.widthPixels, screen.heightPixels)
-        val h = max(screen.widthPixels, screen.heightPixels)
-        val scale = max(h * (END - TOP) / 551f, w / 1000f).coerceIn(1f, 2.6f)
-        val scene = ScenePainter(app).get(now.toLocalDate(), part, scale) ?: return Result.LATER
+        val (w, h) = size(app)
+        val scene = ScenePainter(app).get(now.toLocalDate(), part, scale(w to h))
+        if (scene == null) { Log.w("Naal", "lock screen picture not painted in time: $key"); return Result.LATER }
         withContext(Dispatchers.Default) {
             runCatching {
                 val picture = draw(app, scene, store.black, w, h)
@@ -192,6 +207,7 @@ object LockPicture {
 class LockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val work = goAsync()
+        Log.d("Naal", "lock screen picture: woken for the next one")
         CoroutineScope(Dispatchers.Main).launch {
             try { withTimeoutOrNull(45_000) { LockPicture.refresh(context, Store.of(context)) } } finally { work.finish() }
         }

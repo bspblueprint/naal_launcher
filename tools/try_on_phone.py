@@ -219,67 +219,6 @@ sh("input tap 540 1200; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 home()
 time.sleep(2)
 
-print("--- the charger, on the home screen")
-# the pretend charger first goes out, then in
-top = lambda: "SaverActivity" in sh("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'")
-sh("svc power stayon false; cmd battery unplug")
-time.sleep(3)
-sh("cmd battery set ac 1")
-time.sleep(9)
-print("the screen saver", "opened" if top() else "DID NOT OPEN", flush=True)
-if not top():
-    problems.append("charger")
-shot("48-charger")
-sh("input tap 540 1200")
-time.sleep(3)
-if top():
-    problems.append("a touch did not close it")
-sh("cmd battery unplug; sleep 2; cmd battery set ac 1")
-time.sleep(9)
-if top():
-    problems.append("it came straight back after a touch")
-sh("am start -a android.settings.SETTINGS; sleep 3; cmd battery unplug; sleep 2; cmd battery set ac 1")
-time.sleep(9)
-if top():
-    problems.append("it opened over another app")
-sh("cmd battery reset; svc power stayon true")
-home()
-time.sleep(2)
-
-print("--- the lock screen")
-
-
-def lock(name):
-    sh("input keyevent KEYCODE_SLEEP; sleep 2; input keyevent KEYCODE_WAKEUP")
-    time.sleep(3)
-    shot(name)
-    sh("wm dismiss-keyguard")
-    home()
-    time.sleep(2)
-
-
-if settings("Picture on the lock screen"):
-    shot("49-lock-setting")
-    tap("Picture on the lock screen")
-    time.sleep(12)
-    lock("49-lock-picture")
-    # hours later, with another app open, the alarm has to change it
-    sh("am start -a android.settings.SETTINGS")
-    clock("2026-12-22", 18, 0)
-    time.sleep(25)
-    lock("49-lock-picture-evening")
-    if settings("Picture on the lock screen"):
-        tap("Picture on the lock screen")
-        time.sleep(3)
-        lock("49-lock-picture-off")
-    done = [l for l in adb("logcat", "-d", check=False).decode("utf8", "replace").split("\n") if "lock screen picture" in l]
-    print("\n".join(done), flush=True)
-    if not any("-1-" in l.split("set:")[-1] or "-2-" in l for l in done) or not any("-4-" in l for l in done):
-        problems.append("lock screen picture")
-    clock("2026-12-22", 10)
-    home()
-    time.sleep(6)
-
 print("--- talking to him")
 if tap("Talk to him"):
     time.sleep(1.5)
@@ -332,6 +271,103 @@ shot("30-next-day")
 home()
 want("28 October 2027")
 shot("31-back-to-today")
+
+print("--- the charger, on the home screen")
+tap("Not now", 2)
+time.sleep(8)
+
+
+def saver():
+    return "SaverActivity" in sh("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'")
+
+
+def plug():
+    sh("cmd battery unplug; sleep 2; cmd battery set ac 1")
+    time.sleep(10)
+    return saver()
+
+
+sh("svc power stayon false")
+print("the screen saver", "opened" if plug() else "DID NOT OPEN", flush=True)
+if not saver():
+    problems.append("charger")
+shot("48-charger")
+sh("input tap 540 1200")
+time.sleep(3)
+if saver():
+    problems.append("a touch did not close the screen saver")
+if plug():
+    problems.append("the screen saver came straight back after a touch")
+sh("am start -a android.settings.SETTINGS")
+time.sleep(3)
+if plug():
+    problems.append("the screen saver opened over another app")
+sh("cmd battery reset; svc power stayon true")
+home()
+time.sleep(2)
+
+print("--- the lock screen")
+
+
+def locked(name):
+    """A picture of the lock screen, and of the wallpaper file behind it."""
+    sh("input keyevent KEYCODE_POWER; sleep 7; input keyevent KEYCODE_WAKEUP")
+    time.sleep(3)
+    shot(name)
+    if os.environ.get("SHOW"):
+        import base64, io
+        from PIL import Image
+        file = adb("exec-out", "cat /data/system/users/0/wallpaper_lock_orig", check=False)
+        if file[:3] == b"\xff\xd8\xff":
+            b = io.BytesIO()
+            im = Image.open(io.BytesIO(file)).convert("RGB")
+            im.resize((432, im.height * 432 // im.width)).save(b, "JPEG", quality=70)
+            print("JPEG", name + "-file", base64.b64encode(b.getvalue()).decode(), flush=True)
+    sh("wm dismiss-keyguard")
+
+
+def changed(bit, seconds=60):
+    """Waits until the lock screen picture for this day and part of the day has been set."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if bit in sh("logcat -d -s Naal | grep 'picture set'"):
+            print("ok   lock screen picture", bit, flush=True)
+            return
+        time.sleep(3)
+    print("MISSING lock screen picture", bit, flush=True)
+    problems.append("lock screen picture " + bit)
+
+
+sh("input keyevent KEYCODE_POWER; sleep 1")
+clock("2026-12-23", 8, 30)
+sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+home()
+time.sleep(6)
+tap("Not now", 8)
+time.sleep(8)
+if settings("Picture on the lock screen"):
+    shot("49-lock-setting")
+    tap("Picture on the lock screen")
+    changed("2026-12-23-1")
+    time.sleep(25)  # the next one is painted meanwhile
+    locked("49-lock-morning")
+    # later, with another app open, the alarm has to change it
+    sh("am start -a android.settings.SETTINGS")
+    for hour, bit, name in ((10, "2026-12-23-2", "midday"), (18, "2026-12-23-4", "evening")):
+        clock("2026-12-23", hour, 0)
+        changed(bit)
+        locked("49-lock-" + name)
+        sh("am start -a android.settings.SETTINGS")
+    home()
+    time.sleep(5)
+    if settings("Picture on the lock screen"):
+        tap("Picture on the lock screen")
+        time.sleep(4)
+        if sh("ls /data/system/users/0/wallpaper_lock_orig").startswith("/data"):
+            problems.append("the lock screen picture was not taken off")
+        locked("49-lock-off")
+    print("\n".join(l.split("Naal")[-1] for l in sh("logcat -d -s Naal").split("\n") if "lock screen" in l), flush=True)
+    home()
 
 log = adb("logcat", "-d", check=False).decode("utf8", "replace")
 crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8", "replace").split("\n") if "beginning of" not in l and l.strip()] + [l for l in log.split("\n") if f"ANR in {PKG}" in l]

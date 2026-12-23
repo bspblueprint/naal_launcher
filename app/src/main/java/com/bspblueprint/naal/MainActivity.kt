@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
                     store.lockPicture = false
                     Toast.makeText(this@MainActivity, "This phone didn’t let Naal change the lock screen picture.", Toast.LENGTH_LONG).show()
                 }
+                delay(5000)
+                LockPicture.prepare(this@MainActivity, store)
             }
             // dark status bar icons over the light months, white ones over the dark
             val ink = css(lookOf(remember(now.toLocalDate()) { TamilCalendar.tamil(now.toLocalDate()).month }, store.black).ink)
