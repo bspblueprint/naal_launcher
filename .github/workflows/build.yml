@@ -57,29 +57,15 @@ jobs:
           echo "kind=fixed" >> "$GITHUB_OUTPUT"; echo "NAAL_KEYSTORE=$k" >> "$GITHUB_ENV"
 
       - name: Test
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: tools/gradle.sh testDebugUnitTest
 
       - name: Build
         env:
           KEYSTORE_PASSWORD: ${{ env.NAAL_KEYSTORE != '' && secrets.KEYSTORE_PASSWORD || '' }}
         run: |
-          ./gradlew --no-daemon assembleRelease lintDebug
+          tools/gradle.sh assembleRelease lintDebug
           mkdir -p out; cp app/build/outputs/apk/release/app-release.apk "out/Naal-1.0.${{ github.run_number }}.apk"; ls -l out
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs out/*.apk | head -3
-
-      # the same app with an old version number, to try "App updates" with
-      - name: Build an old version
-        if: github.event_name != 'push'
-        run: |
-          mkdir -p old
-          GITHUB_RUN_NUMBER=1 ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk old/old.apk
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name != 'push'
-        with:
-          name: Naal-old
-          path: old/old.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -95,6 +81,22 @@ jobs:
           note="Tap **Naal-$v.apk** below to download it, then open it to install."
           [ "${{ steps.key.outputs.kind }}" = fixed ] || note="$note This build has a throwaway key: a later version will need this one to be uninstalled first."
           gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Naal $v" --notes "$note"
+
+      # the same app with an old version number, to try "App updates" with; last, so that it never holds up a release
+      - name: Build an old version
+        if: github.event_name != 'push'
+        env:
+          KEYSTORE_PASSWORD: ${{ env.NAAL_KEYSTORE != '' && secrets.KEYSTORE_PASSWORD || '' }}
+        run: |
+          mkdir -p old
+          GITHUB_RUN_NUMBER=1 tools/gradle.sh assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk old/old.apk
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        with:
+          name: Naal-old
+          path: old/old.apk
 
   # Installs the APK on a blank Android 11 phone, sets it as the home app, and takes pictures at different hours.
   phone:
