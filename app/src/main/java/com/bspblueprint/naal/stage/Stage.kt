@@ -76,7 +76,8 @@ class Stage(
 
     private var pose = Pose.STAND
     private var job: Job? = null
-    private var visible = false
+    /** True while the home screen is in view, with nothing over it. */
+    var visible = false; private set
     private var hiddenAt: LocalDateTime? = null
 
     /** Something asked for while the home screen was covered, to do as soon as it shows again. */

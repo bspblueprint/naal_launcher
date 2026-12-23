@@ -47,7 +47,7 @@ class ScenePainter(private val context: Context) {
                 if (data.isNotEmpty()) runCatching {
                     dir.mkdirs()
                     file.writeBytes(Base64.decode(data.substringAfter(','), Base64.DEFAULT))
-                    dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(8)?.forEach { it.delete() }
+                    dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
                 }
                 read(file)
             }

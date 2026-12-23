@@ -8,6 +8,8 @@
     <!-- Only to look for a newer Naal on GitHub and download it. Android asks before it installs. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Only for the lock screen picture, once it is switched on in Naal's settings. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
@@ -72,5 +74,6 @@
             </intent-filter>
         </service>
         <receiver android:name=".update.UpdateReceiver" android:exported="false" />
+        <receiver android:name=".lock.LockReceiver" android:exported="false" />
     </application>
 </manifest>

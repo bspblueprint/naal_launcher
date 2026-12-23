@@ -18,9 +18,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +42,7 @@ import com.bspblueprint.naal.ui.Baloo
 import com.bspblueprint.naal.ui.Picture
 import com.bspblueprint.naal.ui.Txt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -58,7 +61,17 @@ fun Saver(store: Store, frames: Frames, painter: ScenePainter, voice: Voice, ear
     val stage = remember { Stage(scope, store, frames, voice, ear, Brain { error("the screen saver answers nothing") }) }
     val now by produceState(LocalDateTime.now()) { while (true) { delay(60_000 - System.currentTimeMillis() % 60_000 + 30); value = LocalDateTime.now() } }
     DisposableEffect(Unit) { onDispose { stage.hidden() } }
-    LaunchedEffect(now.minute) { stage.saver(now.minute % 3 == 0) }
+    var begun by remember { mutableStateOf(false) }
+    LaunchedEffect(now.minute) {
+        stage.saver(begun && now.minute % 3 == 0)
+        if (!begun) {
+            // the first small thing comes as soon as the street is there
+            begun = true
+            withTimeoutOrNull(8000) { while (!stage.streetReady) delay(100) }
+            delay(1200)
+            stage.saver(true)
+        }
+    }
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
             val wide = maxWidth > maxHeight

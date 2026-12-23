@@ -208,7 +208,7 @@ fun Home(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             if (ahead > 0) Pill("இன்று", css(look.word), css(look.wordTitle)) { ahead = 0 }
-                            if (updater.state is UpdateState.Found) Pill("Update", css(look.tab), css(look.tabText)) { panel = Panel.SETTINGS }
+                            if (updater.state is UpdateState.Found) Pill("Update", css(look.tab), css(look.tabText)) { updater.first = true; panel = Panel.SETTINGS }
                             if (store.wordOfDay) Pill(if (store.learned.size == 1) "1 word" else "${store.learned.size} words", css(look.tab), css(look.tabText)) { panel = Panel.WORDS }
                             Round("Tamil month calendar", { panel = Panel.MONTH }) { CalendarIcon(ink, Modifier.size(22.dp)) }
                         }
