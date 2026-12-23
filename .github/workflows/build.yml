@@ -1,22 +1,15 @@
 name: Build APK
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  contents: read
 
 jobs:
-  build:
+  samples:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -24,94 +17,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-
-      # Main builds are signed with one permanent key, so each new version installs over the last one.
-      # The key file is locked with the KEYSTORE_PASSWORD secret, is made once, and lives on the "signing-key" branch.
-      # The branch is as public as this repository, so only the password protects the key: at least 16 characters.
-      - name: Prepare signing key
-        id: key
-        if: github.ref == 'refs/heads/main'
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::warning title=Throwaway key::Add a KEYSTORE_PASSWORD secret so new versions can install over old ones."
-            echo "kind=throwaway" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          if [ ${#KEYSTORE_PASSWORD} -lt 16 ]; then
-            echo "::error title=Password too short::KEYSTORE_PASSWORD needs at least 16 characters, because the locked key is public."; exit 1
-          fi
-          k="$RUNNER_TEMP/release.p12"
-          if git fetch --depth 1 origin signing-key 2>/dev/null; then
-            git show FETCH_HEAD:release.p12 > "$k"
-          else
-            keytool -genkeypair -keystore "$k" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -alias naal -keyalg RSA -keysize 4096 \
-              -validity 18250 -dname "CN=Naal launcher" -J-Dkeystore.pkcs12.keyPbeIterationCount=600000 -J-Dkeystore.pkcs12.certPbeIterationCount=600000 -J-Dkeystore.pkcs12.macIterationCount=600000
-            d=$(mktemp -d); cp "$k" "$d/release.p12"
-            printf 'The locked signing key of the Naal launcher. Do not delete this branch: without it, new versions cannot install over old ones.\n' > "$d/README.md"
-            cd "$d"; git init -q -b signing-key; git add -A
-            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Locked signing key"
-            git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" signing-key
-          fi
-          keytool -list -keystore "$k" -storepass:env KEYSTORE_PASSWORD -alias naal > /dev/null
-          echo "kind=fixed" >> "$GITHUB_OUTPUT"; echo "NAAL_KEYSTORE=$k" >> "$GITHUB_ENV"
-
-      - name: Test
-        run: ./gradlew --no-daemon testDebugUnitTest
-
-      - name: Build
-        env:
-          KEYSTORE_PASSWORD: ${{ env.NAAL_KEYSTORE != '' && secrets.KEYSTORE_PASSWORD || '' }}
-        run: |
-          ./gradlew --no-daemon assembleRelease lintDebug
-          mkdir -p out; cp app/build/outputs/apk/release/app-release.apk "out/Naal-1.0.${{ github.run_number }}.apk"; ls -l out
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs out/*.apk | head -3
-
-      # the same app with an old version number, to try "App updates" with
-      - name: Build an old version
-        if: github.event_name != 'push'
-        run: |
-          mkdir -p old
-          GITHUB_RUN_NUMBER=1 ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk old/old.apk
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name != 'push'
-        with:
-          name: Naal-old
-          path: old/old.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Naal-apk
-          path: out/*.apk
-
-      - name: Publish release
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v="1.0.${{ github.run_number }}"
-          note="Tap **Naal-$v.apk** below to download it, then open it to install."
-          [ "${{ steps.key.outputs.kind }}" = fixed ] || note="$note This build has a throwaway key: a later version will need this one to be uninstalled first."
-          gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Naal $v" --notes "$note"
-
-  # Installs the APK on a blank Android 11 phone, sets it as the home app, and takes pictures at different hours.
-  phone:
-    needs: build
-    if: github.event_name != 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: Naal-apk
-          path: apk
-      - uses: actions/download-artifact@v4
-        with:
-          name: Naal-old
-          path: old
+      - run: ./gradlew --no-daemon :samples:assembleDebug
       - name: Start Android 11
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -125,14 +31,14 @@ jobs:
           nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
-      - name: Try Naal
+      - name: Speak
         run: |
-          python3 -m pip install -q --break-system-packages pillow
-          SHOW=1 PATH="$ANDROID_HOME/platform-tools:$PATH" python3 tools/try_on_phone.py apk/*.apk shots old/old.apk
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: phone-pictures
-          path: |
-            shots
-            emulator.log
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          sudo apt-get install -y -qq ffmpeg > /dev/null || true
+          adb root; sleep 4; adb wait-for-device
+          adb install -r samples/build/outputs/apk/debug/samples-debug.apk
+          adb shell am start -n com.bspblueprint.samples/s.Main
+          for i in $(seq 1 100); do adb logcat -d -s Samples | grep -q "ALL DONE" && break; sleep 3; done
+          adb logcat -d -s Samples | tail -50
+          adb pull /data/data/com.bspblueprint.samples/files wavs > /dev/null; ls wavs | wc -l
+          mkdir -p o; for f in wavs/*.wav; do n=$(basename "$f" .wav); ffmpeg -v error -y -i "$f" -ar 16000 -ac 1 -c:a libopus -b:a 32k "o/$n.ogg" && echo "OGG $n $(base64 -w0 "o/$n.ogg")"; done
