@@ -255,6 +255,34 @@ if settings("Phone’s voices"):
     home()
     time.sleep(2)
 
+print("--- listening in Tamil")
+if settings("Talk to him in"):
+    seen = texts()
+    row = next((y for t, x, y in seen if t == "Talk to him in"), 0)
+    chip = next(((x, y) for t, x, y in seen if t == "தமிழ்" and y > row), None)
+    if row and chip:
+        sh(f"input tap {chip[0]} {chip[1]}")
+        time.sleep(1)
+        home()
+        time.sleep(2)
+        if tap("Talk to him"):
+            want("கேட்கிறேன்")
+            time.sleep(2)
+            shot("51-listening-in-tamil")
+            time.sleep(14)
+            said = [l.split("Naal")[-1] for l in sh("logcat -d -s Naal").split("\n") if "Tamil model" in l]
+            print("\n".join(said), flush=True)
+            if not any("is ready after" in l for l in said):
+                problems.append("the Tamil model did not load")
+    if settings("Talk to him in"):
+        seen = texts()
+        row = next((y for t, x, y in seen if t == "Talk to him in"), 0)
+        chip = next(((x, y) for t, x, y in seen if t == "English" and y > row), None)
+        if chip:
+            sh(f"input tap {chip[0]} {chip[1]}")
+    home()
+    time.sleep(2)
+
 print("--- not now")
 sh("input keyevent KEYCODE_POWER; sleep 1")
 clock("2026-12-22", 9, 30)
