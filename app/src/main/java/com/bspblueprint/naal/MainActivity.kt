@@ -147,7 +147,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); Updater.current?.resumed() }
     override fun onPause() { Updater.current?.paused(); super.onPause() }
 
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean { charge.touched(); return super.dispatchTouchEvent(e) }
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean { charge.touched(); val r = super.dispatchTouchEvent(e); android.util.Log.d("Touch", "act ${e.actionMasked} ${e.x.toInt()},${e.y.toInt()} hist ${e.historySize} t ${e.eventTime} late ${android.os.SystemClock.uptimeMillis() - e.eventTime} -> $r"); return r }
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); android.util.Log.d("Touch", "focus $has") }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

@@ -167,6 +167,7 @@ fun Home(
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
     fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; hands.sizing = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
 
+    LaunchedEffect(pager.settledPage) { android.util.Log.d("Touch", "settled on ${pager.settledPage}") }
     LaunchedEffect(Unit) { homePressed.collect { closeAll() } }
     LaunchedEffect(Unit) { settingsAsked.collect { panel = Panel.SETTINGS; settingsAsked.resetReplayCache() } }
     LaunchedEffect(pager.settledPage) { hands.sizing = null }
@@ -269,6 +270,7 @@ fun Home(
                         val c = e.changes.firstOrNull() ?: continue
                         hands.finger = c.position
                         hands.down = e.changes.any { it.pressed }
+                        android.util.Log.d("Touch", "root ${e.type} ${c.position.x.toInt()} down ${hands.down} carry ${hands.carry?.key} menu ${hands.menu} sizing ${hands.sizing} page ${pager.currentPage}+${pager.currentPageOffsetFraction} of ${pager.pageCount} can ${pager.canScrollForward} scroll ${pager.isScrollInProgress} drawer ${drawer.value} panel $panel")
                         val held = hands.carry ?: continue
                         held.at = c.position
                         if (!held.moved && (c.position - held.start).getDistance() > viewConfiguration.touchSlop) { held.moved = true; if (drawer.value > 0f) slide(0f); if (pager.currentPage < STREET) scope.launch { pager.scrollToPage(STREET) } }
@@ -283,6 +285,7 @@ fun Home(
                     if (panel != Panel.NONE || drawer.value > .02f || fall.isRunning || pager.currentPage == MONTH) return@awaitEachGesture
                     var kind = Drag.NONE
                     val first: PointerInputChange = awaitTouchSlopOrCancellation(down.id) { c, over ->
+                        android.util.Log.d("Touch", "slop $over")
                         kind = when {
                             abs(over.y) < abs(over.x) -> Drag.NONE
                             // a list in a widget moves up and down by itself
