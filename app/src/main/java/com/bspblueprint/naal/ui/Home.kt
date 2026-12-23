@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
@@ -165,6 +167,22 @@ fun Home(
     // the month is worked out once the street has settled, so that neither the start nor the first swipe is held up
     val monthReady by produceState(false) { delay(4000); value = true }
 
+    val turn = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)
+    val quick = with(LocalDensity.current) { 500.dp.toPx() }
+    /**
+     * On a busy phone the last part of a quick swipe arrives late, and the pager takes that for a finger that had stopped, and
+     * turns back. So the speed is then that of the whole swipe, from where the finger came down to where it was lifted.
+     */
+    val turning = remember(turn, quick) {
+        object : TargetedFlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float, onRemainingDistanceUpdated: (Float) -> Unit): Float {
+                val whole = hands.speed
+                val v = if (abs(initialVelocity) < quick && abs(whole) > quick) whole else initialVelocity
+                return with(turn) { performFling(v, onRemainingDistanceUpdated) }
+            }
+        }
+    }
+
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
     fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; hands.sizing = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
 
@@ -269,6 +287,8 @@ fun Home(
                         val e = awaitPointerEvent(PointerEventPass.Initial)
                         val c = e.changes.firstOrNull() ?: continue
                         hands.finger = c.position
+                        if (c.pressed && !c.previousPressed) { hands.cameDown = c.position.x; hands.cameDownAt = c.uptimeMillis }
+                        hands.speed = (hands.cameDown - c.position.x) * 1000 / (c.uptimeMillis - hands.cameDownAt).coerceAtLeast(1)
                         hands.down = e.changes.any { it.pressed }
                         val held = hands.carry ?: continue
                         held.at = c.position
@@ -348,8 +368,7 @@ fun Home(
                     }
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         spots.slots = if (short) 4 else 8
-                        // a fifth of the way is enough to turn the page: on a busy phone the last part of a quick swipe may never be seen
-                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2, flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .2f)) { page ->
+                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2, flingBehavior = turning) { page ->
                             if (page == MONTH) Box(Modifier.fillMaxSize()) {
                                 MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS)
                                 Guest(stage, MONTH, FULL, store.black, onBoy)

@@ -56,6 +56,10 @@ class Hands {
     var sizing by mutableStateOf<Int?>(null)
     var finger = Offset.Zero
     var down = false
+    var cameDown = 0f
+    var cameDownAt = 0L
+    /** How fast the finger has gone since it came down, in pixels a second, more than zero towards the next page. */
+    var speed = 0f
 
     fun hold(app: App, from: Place) { if (down) carry = Carry(app.key, app, from, finger) else menu = app.key to from }
     fun hold(tile: Tile, from: Place) { if (down) carry = Carry(tile.key, null, from, finger, tile.w, tile.h) else menu = tile.key to from }
