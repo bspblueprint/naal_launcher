@@ -104,6 +104,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() { super.onResume(); Updater.current?.resumed() }
+    override fun onPause() { Updater.current?.paused(); super.onPause() }
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean { charge.touched(); return super.dispatchTouchEvent(e) }
 
     override fun onNewIntent(intent: Intent) {

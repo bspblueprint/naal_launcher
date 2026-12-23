@@ -89,6 +89,7 @@ adb("install", "-r", "-g", APK)
 sh(f"cmd package set-home-activity {PKG}/.MainActivity")
 sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 adb("logcat", "-c")
+NAME = re.search(r"versionName=(\S+)", sh(f"dumpsys package {PKG}")).group(1)
 print("WebView:", sh("dumpsys package com.google.android.webview | grep versionName").strip().split("\n")[0])
 
 home()
@@ -595,6 +596,81 @@ if len(sys.argv) > 3:
             shot("51-updated")
         else:
             problems.append("no answer to the update")
+
+    print("--- installing an update, and what can come in between")
+    ASK = "Do you want to install an update"
+
+    def button(*names):
+        p = next(((x, y) for t, x, y in texts() if t.lower() in names), None)
+        if p:
+            sh(f"input tap {p[0]} {p[1]}")
+        return p
+
+    def wants():
+        """Waits until Android is ready to ask, and tells whether Naal was in front then."""
+        for _ in range(60):
+            l = [l for l in sh("logcat -d -s Naal").split("\n") if "Android wants to ask" in l]
+            if l:
+                sh("logcat -c")
+                return "not in front" not in l[-1]
+            time.sleep(1)
+        problems.append("Android never wanted to ask")
+
+    def asks(when):
+        if find(ASK, 20):
+            print("ok   Android asks", when, flush=True)
+        else:
+            problems.append("no install question " + when)
+            shot("60-no-question")
+
+    # this version, as if the old one had downloaded it and was then stopped
+    sh(f"am force-stop {PKG}; rm -f /data/data/{PKG}/cache/Naal-*")
+    adb("push", sys.argv[1], "/data/local/tmp/new.apk")
+    cache = f"/data/data/{PKG}/cache"
+    sh(f"mkdir -p {cache}; cp /data/local/tmp/new.apk {cache}/Naal-{NAME}.apk; chown $(stat -c %u:%g /data/data/{PKG}) {cache} {cache}/Naal-{NAME}.apk; restorecon -R {cache}; logcat -c")
+    home()
+    if tap("Update", 20) and want("Install now", 10):
+        shot("60-downloaded")
+        tap("Install now")
+        sh("am start -a android.settings.SETTINGS")
+        if wants():
+            problems.append("Naal thought it was in front")
+        time.sleep(2)
+        home()
+        asks("once Naal is back in front")
+        shot("61-question")
+        home()
+        time.sleep(4)
+        if find(ASK, 0):
+            problems.append("the question keeps coming back")
+        if tap("Update", 10) and tap("Install now", 10):
+            asks("again after it was left")
+        if button("cancel") and want("Not installed. You can try again any time.", 15):
+            shot("62-not-installed")
+        else:
+            problems.append("no word after Cancel")
+        tap("Try again")
+        sh("input keyevent KEYCODE_SLEEP")
+        wants()
+        time.sleep(2)
+        sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+        asks("once the screen is on again")
+        button("install", "update")
+        time.sleep(20)
+        now = sh(f"dumpsys package {PKG} | grep versionName").strip()
+        print("after the update:", now, flush=True)
+        if NAME not in now:
+            problems.append("update not installed")
+        home()
+        want("Tamil month calendar", 30)
+        time.sleep(3)
+        left = sh(f"ls {cache} | grep Naal-").split()
+        print("left over:", left, sh(f"dumpsys package installs 2>/dev/null | grep -c 'installerPackageName={PKG}'").strip(), flush=True)
+        if left:
+            problems.append("the download was left behind")
+        shot("63-updated")
+    else:
+        problems.append("a finished download was forgotten")
 if crash:
     print("\n".join(crash[:80]))
     problems.append("crash")

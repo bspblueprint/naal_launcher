@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -121,7 +123,7 @@ fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now:
     }
 
     // an update that Naal found by itself comes first; the card's place is settled when the settings open, so it never moves under a finger
-    val top = remember { updater.first && updater.state.let { it is UpdateState.Found || it is UpdateState.Getting || it is UpdateState.Asking || (it is UpdateState.Problem && it.release != null) } }
+    val top = remember { updater.first && updater.state.let { it is UpdateState.Found || it is UpdateState.Getting || it is UpdateState.Preparing || it is UpdateState.Asking || (it is UpdateState.Problem && it.release != null) } }
     if (top) UpdateCard(store, updater, look)
 
     Card(look) {
@@ -214,6 +216,10 @@ private fun UpdateCard(store: Store, updater: Updater, look: Look) = Card(look) 
     var wanted by remember { mutableStateOf<Release?>(null) }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { wanted?.let { if (updater.allowed()) updater.install(it) }; wanted = null }
     fun get(r: Release) { if (updater.allowed()) updater.install(r) else { wanted = r; runCatching { allow.launch(updater.allowIntent()) } } }
+    // the phone may stop a download once its screen is off
+    val view = LocalView.current
+    val working = updater.state.let { it is UpdateState.Getting || it is UpdateState.Preparing }
+    DisposableEffect(working) { view.keepScreenOn = working; onDispose { view.keepScreenOn = false } }
     Txt("App updates", 18f, css(look.wordTitle), weight = FontWeight.W700, family = Baloo)
     // never lower than it has been, or the settings would slide while it looks for a version
     var tall by remember { mutableIntStateOf(0) }
@@ -227,7 +233,12 @@ private fun UpdateCard(store: Store, updater: Updater, look: Look) = Card(look) 
                 Pill("Download and install", css(look.tab), css(look.tabText)) { get(s.release) }
             }
             is UpdateState.Getting -> Txt("Downloading Naal ${s.release.name}: ${s.percent}%", 15f, ink)
-            is UpdateState.Asking -> Txt("Android will ask you to install Naal ${s.release.name}.", 15f, ink)
+            is UpdateState.Preparing -> Txt("Naal ${s.release.name} is downloaded. Preparing it for Android…", 15f, ink)
+            is UpdateState.Asking -> {
+                Txt("Naal ${s.release.name} is downloaded. Android asks you before it installs it.", 15f, ink)
+                Pill("Install now", css(look.tab), css(look.tabText)) { get(s.release) }
+                Pill("Start over", css(look.button), ink) { updater.startOver() }
+            }
             is UpdateState.Problem -> {
                 Txt(s.message, 15f, ink)
                 Pill(if (s.release != null) "Try again" else "Check again", css(look.tab), css(look.tabText)) { s.release?.let { get(it) } ?: updater.check() }
