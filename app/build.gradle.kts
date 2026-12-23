@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -20,6 +22,9 @@ android {
         versionName = "1.0.$build"
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/naal_launcher"}\"")
         resourceConfigurations += listOf("en", "ta")
+        // phones are arm64; the test phone on GitHub is x86_64 and only gets its part in test builds
+        ndk { abiFilters += if (System.getenv("NAAL_TEST_PHONE") == "true") listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -36,7 +41,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (keyFile != null) "fixed" else "debug")
         }
     }
@@ -51,12 +56,31 @@ android {
         buildConfig = true
     }
     androidResources { noCompress += "webp" }
+    // smaller to download, and unpacked when it is installed
+    packaging { jniLibs.useLegacyPackaging = true }
     testOptions { unitTests.isReturnDefaultValues = true }
     lint {
         abortOnError = true
         checkReleaseBuilds = false
     }
 }
+
+// The Tamil listening model is kept in pieces, because GitHub takes no file over 100 MB. See app/model/README.md.
+abstract class JoinModel : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val pieces: ConfigurableFileCollection
+    @get:OutputDirectory abstract val out: DirectoryProperty
+
+    @TaskAction fun join() {
+        val file = out.get().file("tamil/tamil.onnx").asFile
+        file.parentFile.mkdirs()
+        val sum = MessageDigest.getInstance("SHA-256")
+        file.outputStream().use { o -> pieces.files.sortedBy { it.name }.forEach { p -> val b = p.readBytes(); sum.update(b); o.write(b) } }
+        val found = sum.digest().joinToString("") { "%02x".format(it) }
+        check(found == "e50759af4ef7ccec24bf484aad0305c38c8834efd3903ee4dbb44762c17d3cef") { "The Tamil model is damaged: $found" }
+    }
+}
+val joinModel = tasks.register<JoinModel>("joinModel") { pieces.from(fileTree("model") { include("tamil.onnx.*") }) }
+androidComponents { onVariants { v -> v.sources.assets?.addGeneratedSourceDirectory(joinModel, JoinModel::out) } }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
@@ -67,6 +91,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // 1.24.1 on purpose: some later versions send usage data to Microsoft
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.1")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.json:json:20240303")
 }
