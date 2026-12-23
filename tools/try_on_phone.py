@@ -273,8 +273,9 @@ want("28 October 2027")
 shot("31-back-to-today")
 
 print("--- the charger, on the home screen")
-tap("Not now", 2)
-time.sleep(8)
+if find("Not now", 2):
+    tap("Not now", 1)
+    time.sleep(8)
 
 
 def saver():
@@ -311,7 +312,7 @@ print("--- the lock screen")
 
 def locked(name):
     """A picture of the lock screen, and of the wallpaper file behind it."""
-    sh("input keyevent KEYCODE_POWER; sleep 7; input keyevent KEYCODE_WAKEUP")
+    sh("locksettings set-disabled false; input keyevent KEYCODE_POWER; sleep 7; input keyevent KEYCODE_WAKEUP")
     time.sleep(3)
     shot(name)
     if os.environ.get("SHOW"):
@@ -343,8 +344,9 @@ clock("2026-12-23", 8, 30)
 sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 home()
 time.sleep(6)
-tap("Not now", 8)
-time.sleep(8)
+if find("Not now", 8):
+    tap("Not now", 1)
+    time.sleep(8)
 if settings("Picture on the lock screen"):
     shot("49-lock-setting")
     tap("Picture on the lock screen")
@@ -386,6 +388,13 @@ if len(sys.argv) > 3:
     # it looks once by itself, so the button on the home screen may already be there
     if not tap("Update", 15):
         settings("Check now") and tap("Check now")
+        # GitHub limits how often one address may ask, and test phones share theirs
+        for _ in range(4):
+            if find("Download and install", 12):
+                break
+            print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
+            time.sleep(20)
+            tap("Check again", 2)
     if tap("Download and install", 30):
         # the released version has another key than this test, so the app must say so and leave the old one in place
         want("different key", 90)
