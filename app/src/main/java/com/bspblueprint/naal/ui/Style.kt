@@ -61,7 +61,8 @@ fun Txt(
 @Composable
 fun Fit(text: String, size: Float, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.W500, family: FontFamily = Mukta, line: Float = 1.3f, align: TextAlign = TextAlign.Unspecified) = BasicText(
     text, modifier.then(tight(size, family, line)), type(size, weight, family, line).copy(color = color, textAlign = align), maxLines = 1, softWrap = false,
-    overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased((size * .6f).sp, size.sp, .5f.sp),
+    // not Ellipsis: with it, auto size always ends at the smallest size
+    overflow = TextOverflow.Clip, autoSize = TextAutoSize.StepBased((size * .6f).sp, size.sp, .5f.sp),
 )
 
 /** Both fonts are taller than their lines. Compose adds the difference above and below every text; the design doesn't. */
