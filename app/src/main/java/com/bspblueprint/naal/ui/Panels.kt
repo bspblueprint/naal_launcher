@@ -111,8 +111,9 @@ fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime
         }
     }
 
-    // an update that is waiting comes first
-    if (updater.state is UpdateState.Found) UpdateCard(store, updater, look)
+    // an update that is waiting comes first, and stays there until it is done with
+    val waiting = updater.state.let { it is UpdateState.Found || it is UpdateState.Getting || it is UpdateState.Asking || (it is UpdateState.Problem && it.release != null) }
+    if (waiting) UpdateCard(store, updater, look)
 
     Card(look) {
         Toggle("Water reminder", "He asks you to drink water", store.waterOn, look) { store.waterOn = it }
@@ -162,7 +163,7 @@ fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime
         }
     }
 
-    if (updater.state !is UpdateState.Found) UpdateCard(store, updater, look)
+    if (!waiting) UpdateCard(store, updater, look)
 
     Txt(
         "Naal ${BuildConfig.VERSION_NAME}. Thithi and star are worked out for sunrise in Chennai. Rahu kalam, Yamagandam, Kuligai and Nalla neram follow the usual printed weekday tables, which take sunrise as 6 AM. " +
