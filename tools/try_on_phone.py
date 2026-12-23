@@ -22,7 +22,7 @@ def shot(name):
         print("JPEG", name, base64.b64encode(b.getvalue()).decode(), flush=True)
 def texts():
     for _ in range(3):
-        sh("uiautomator dump /sdcard/ui.xml")
+        sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
         x = sh("cat /sdcard/ui.xml")
         if "<node" in x:
             break
@@ -124,6 +124,7 @@ def carry(name, path, picture=None):
     time.sleep(1.5)
 def page():
     return next((t for t, x, y in texts() if t.startswith(("Month page", "Home page", "Apps page"))), "no page")
+home(); want("Margazhi", 30); tap("I drank", 60); time.sleep(12)
 print("--- widgets")
 def tiles():
     """The widgets on the pages, as kept: page, spot, number, spots across and down."""
@@ -297,46 +298,45 @@ def changed(bit, seconds=60):
     problems.append("lock screen picture " + bit)
 
 print("--- probes")
+def mark(): sh("log -t Touch MARK")
 def look(what):
     print("==", what, flush=True)
-    print(sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").strip()[:300], flush=True)
-    print(sh("logcat -d -s Touch | tail -n +2 | cut -c20-").strip()[-7000:], flush=True)
-    sh("logcat -c")
+    print(sh("dumpsys window | grep -E 'mCurrentFocus'").strip()[:200], flush=True)
+    t = sh("logcat -d -s Touch").split("MARK")[-1]
+    print(re.sub(r"(?m)^\S+ (\S+) +\d+ +\d+ D Touch *: ", r"\1 ", t)[-6000:], flush=True)
 def left(name):
-    sh("logcat -c; input swipe 900 1200 200 1200 200")
+    mark()
+    sh("input swipe 900 1200 200 1200 200")
     time.sleep(2)
-    p = page()
-    look("swiped left " + name + ": " + p)
-    return p
-home(); want("Home page", 20); time.sleep(1)
-left("after the widget was removed")
+    shot("p-" + name)
+    look("swiped left, " + name)
+    print("page:", page(), flush=True)
+mark()
+home(); time.sleep(2); want("Home page", 20); time.sleep(1); look("home after the widgets")
+left("removed-1")
 home(); want("Home page", 20); time.sleep(1)
 left("again")
+def exact(n): return next(((x, y) for t, x, y in texts() if t == n), None)
 def add():
     home(); want("Home page", 20); time.sleep(2)
-    for _ in range(3):
+    for _ in range(4):
         if page().startswith("Apps"): break
         sh("input swipe 900 1200 200 1200 200"); time.sleep(2)
-    tap("Add a widget"); time.sleep(3)
-    exact = lambda n: next(((x, y) for t, x, y in texts() if t == n), None)
-    if not exact("Clock"):
-        sh("input swipe 540 1700 540 900 400"); time.sleep(1)
-    x, y = exact("Clock"); sh(f"input tap {x} {y}"); time.sleep(2)
-    tap("igital", 5); time.sleep(3)
+    if not tiles():
+        tap("Add a widget"); time.sleep(3)
+        if not exact("Clock"):
+            sh("input swipe 540 1700 540 900 400"); time.sleep(1)
+        x, y = exact("Clock"); sh(f"input tap {x} {y}"); time.sleep(2)
+        tap("igital", 5); time.sleep(3)
     print("tiles", tiles(), page(), flush=True)
     return middle(tiles()[0])
-b = add(); cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
-home(); want("Home page", 20); time.sleep(1)
-left("with a widget there, never held")
-sh("logcat -c"); hold(cx, cy); look("held")
-sh("input keyevent KEYCODE_BACK"); time.sleep(1); home(); want("Home page", 20); time.sleep(1)
-left("after holding it and Back")
-sh("logcat -c"); hold(cx, cy); tap("Remove widget", 5); time.sleep(2); look("removed")
-home(); want("Home page", 20); time.sleep(6)
-left("after removing, 6 seconds later")
-b = add(); hold(cx, cy); tap("Remove widget", 5); time.sleep(2)
-sh("logcat -c; input swipe 200 1200 900 1200 200"); time.sleep(2); look("removed, then swiped right: " + page())
-left("and back")
+for n in (2, 3):
+    b = add(); cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    mark(); hold(cx, cy); look("held"); mark(); tap("Remove widget", 5); time.sleep(1.5); print(tiles(), page()); want("Add a widget", 5); look("removed")
+    mark(); home(); time.sleep(2); want("Home page", 20); time.sleep(1); look("home")
+    left(f"removed-{n}")
+b = add(); mark(); hold(cx, cy); sh("input keyevent KEYCODE_BACK"); time.sleep(1); home(); time.sleep(2); want("Home page", 20); time.sleep(1); look("held, Back, home")
+left("held-only")
 crash = []
 if crash:
     print("\n".join(crash[:80]))
