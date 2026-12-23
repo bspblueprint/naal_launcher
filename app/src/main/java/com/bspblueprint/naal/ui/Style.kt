@@ -1,5 +1,7 @@
 package com.bspblueprint.naal.ui
 
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -53,6 +55,13 @@ fun Txt(
 ) = Text(
     text, modifier.then(tight(size, family, line)), color = color, maxLines = maxLines, overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
     textAlign = align, textDecoration = decoration, style = type(size, weight, family, line),
+)
+
+/** One line that gets smaller when it doesn't fit, so nothing on it is cut off. */
+@Composable
+fun Fit(text: String, size: Float, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.W500, family: FontFamily = Mukta, line: Float = 1.3f, align: TextAlign = TextAlign.Unspecified) = BasicText(
+    text, modifier.then(tight(size, family, line)), type(size, weight, family, line).copy(color = color, textAlign = align), maxLines = 1, softWrap = false,
+    overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased((size * .6f).sp, size.sp, .5f.sp),
 )
 
 /** Both fonts are taller than their lines. Compose adds the difference above and below every text; the design doesn't. */

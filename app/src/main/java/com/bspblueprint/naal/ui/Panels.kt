@@ -63,9 +63,9 @@ import java.time.LocalDateTime
 @Composable
 fun Panel(look: Look, ta: String, en: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val ink = css(look.panelText)
-    Column(Modifier.fillMaxSize().background(css(look.panel)).clickable(enabled = false) {}.statusBarsPadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().background(css(look.panel)).clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Heading(ta, en, ink, onClose, Modifier.padding(top = 14.dp, bottom = 12.dp))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp), Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), Arrangement.spacedBy(12.dp), content = content)
     }
 }
 

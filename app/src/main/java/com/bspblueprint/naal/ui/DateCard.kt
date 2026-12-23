@@ -92,12 +92,12 @@ private fun DateCard(date: LocalDate, look: Look, height: Int, torn: Boolean) {
                     }
                 }
                 Column(Modifier.weight(1f).drawBehind { drawLine(Gold, Offset(-2.dp.toPx(), 0f), Offset(-2.dp.toPx(), size.height), 1.dp.toPx()) }.padding(start = 10.dp)) {
-                    Txt("${month.ta} ${tamil.day}", 25f, title, weight = FontWeight.W700, family = Baloo, line = 1.2f, maxLines = 1)
-                    Txt(date.format(long), 17.5f, ink, weight = FontWeight.W700, maxLines = 1)
-                    Txt("${TamilCalendar.weekday(date)} • ${date.format(dayOfWeek)}", 13.5f, ink, line = 1.28f, maxLines = 1)
-                    Txt(name.name.ta + if (name.name.en.isNotEmpty()) " • ${name.name.en}" else "", 13.5f, title, weight = FontWeight.W700, line = 1.28f, maxLines = 1)
-                    Txt("${sky.thithiName.en} • ${sky.star} star", 13.5f, ink, line = 1.28f, maxLines = 1)
-                    Txt("Rahu ${times.rahu.text} • Yama ${times.yama.text}", 12.5f, ink, line = 1.28f, maxLines = 1)
+                    Fit("${month.ta} ${tamil.day}", 25f, title, weight = FontWeight.W700, family = Baloo, line = 1.2f)
+                    Fit(date.format(long), 17.5f, ink, weight = FontWeight.W700)
+                    Fit("${TamilCalendar.weekday(date)} • ${date.format(dayOfWeek)}", 13.5f, ink, line = 1.28f)
+                    Fit(name.name.ta + if (name.name.en.isNotEmpty()) " • ${name.name.en}" else "", 13.5f, title, weight = FontWeight.W700, line = 1.28f)
+                    Fit("${sky.thithiName.en} • ${sky.star} star", 13.5f, ink, line = 1.28f)
+                    Fit("Rahu ${times.rahu.text} • Yama ${times.yama.text}", 12.5f, ink, line = 1.28f)
                 }
             }
         }

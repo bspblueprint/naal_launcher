@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,17 +20,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** The top of a panel: its name in both languages, which gets smaller when space is short, and round buttons that keep their size. */
 @Composable
 fun Heading(ta: String, en: String, ink: Color, onClose: () -> Unit, modifier: Modifier = Modifier, buttons: @Composable RowScope.() -> Unit = {}) =
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            for ((text, size) in listOf(ta to 24f, en to 18f)) BasicText(
-                text, style = type(size, FontWeight.W700, Baloo, 1.3f).copy(color = ink), maxLines = 1, softWrap = false,
-                autoSize = TextAutoSize.StepBased((size * .55f).sp, size.sp, 1.sp),
-            )
+            Fit(ta, 24f, ink, weight = FontWeight.W700, family = Baloo, line = 1.2f)
+            Fit(en, 18f, ink, weight = FontWeight.W700, family = Baloo, line = 1.2f)
         }
         buttons()
         Round("Close", onClose) { CloseIcon(ink, Modifier.size(22.dp)) }
