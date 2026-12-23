@@ -265,6 +265,52 @@ if tap("Not now", 30):
     shot("14-sad")
     time.sleep(6)
 
+print("--- Naal's own Tamil voices")
+
+
+def language(name):
+    """Chooses the language he is talked to in."""
+    if settings("Talk to him in"):
+        seen = texts()
+        row = next((y for t, x, y in seen if t == "Talk to him in"), 0)
+        chip = next(((x, y) for t, x, y in seen if t == name and y > row), None)
+        if chip:
+            sh(f"input tap {chip[0]} {chip[1]}")
+            time.sleep(1)
+    home()
+    time.sleep(2)
+
+
+def own(since):
+    """What was said with Naal's own voice after so many log lines: who, and for how long the voice could be heard."""
+    log = [l for l in sh("logcat -d -s Naal").split("\n") if re.search(r"speaking as|voice (starts|ends)", l)][since:]
+    out, who, began = [], None, None
+    for l in log:
+        h, m, sec = l[6:18].split(":")
+        t = int(h) * 3600 + int(m) * 60 + float(sec)
+        if "speaking as" in l:
+            who = l.split("speaking as ")[1].split()[0] if "own voice" in l else None
+        elif "voice starts" in l:
+            began = t
+        elif who and began:
+            out.append((who, round(t - began, 1)))
+    return out
+
+
+said = lambda: len([l for l in sh("logcat -d -s Naal").split("\n") if re.search(r"speaking as|voice (starts|ends)", l)])
+language("தமிழ்")
+for chip, who, least, most in (("நேரம் என்ன?", "AKKA", 2, 6), ("திருக்குறள்", "THATHA", 5, 40), ("இன்று என்ன நாள்?", "BOY", 4, 12)):
+    before = said()
+    if tap("Talk to him") and tap(chip, 15):
+        time.sleep(8)
+        shot("58-own-voice-" + who.lower())
+        time.sleep(26 if who == "THATHA" else 8)
+        heard = own(before)
+        print(chip, heard, flush=True)
+        if not heard or heard[-1][0] != who or not least <= heard[-1][1] <= most:
+            problems.append("own voice of " + who)
+language("English")
+
 print("--- the hours of the day")
 for name, date, hour, wait in [
     ("20-midday", "2026-12-22", 12, 7), ("21-afternoon", "2026-12-22", 15, 6), ("22-evening", "2026-12-22", 19, 6), ("23-night", "2026-12-22", 23, 6),

@@ -13,7 +13,7 @@ It works on Android 8 and later. It has no ads and no accounts, and uses the int
 
 Download the APK from the newest [release](../../releases/latest), open it, and choose **Set as home app** in Naal's settings (swipe up, then the round button).
 
-He speaks with the phone's own voices and listens with the phone's own speech-to-text, only after you tap him. For both to work offline, the phone needs the English (India) or Tamil voice and offline speech pack. Naal's settings have a button for each.
+In Tamil he, akka and thatha speak with Naal's own recordings, made ahead of time with AI4Bharat's Indic-TTS voices (see `tools/voices`). In English they speak with the phone's own voices. He listens with the phone's own speech-to-text, only after you tap him. For both to work offline, the phone needs the English (India) voice and the offline speech pack. Naal's settings have a button for each.
 
 ## Build
 

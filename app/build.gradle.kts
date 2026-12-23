@@ -50,7 +50,7 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += "webp" }
+    androidResources { noCompress += listOf("webp", "pak") }
     testOptions { unitTests.isReturnDefaultValues = true }
     lint {
         abortOnError = true
