@@ -417,7 +417,7 @@ def own(since):
 
 said = lambda: len([l for l in sh("logcat -d -s Naal").split("\n") if re.search(r"speaking as|voice (starts|ends)", l)])
 language("தமிழ்")
-for chip, who, least, most in (("நேரம் என்ன?", "AKKA", 2, 6), ("திருக்குறள்", "THATHA", 5, 40), ("இன்று என்ன நாள்?", "BOY", 4, 12)):
+for chip, who, least, most in (("நேரம் என்ன?", "AKKA", 2, 5.5), ("திருக்குறள்", "THATHA", 5, 40), ("இன்று என்ன நாள்?", "BOY", 4, 9)):
     before = said()
     if tap("Talk to him") and tap(chip, 15):
         time.sleep(8)

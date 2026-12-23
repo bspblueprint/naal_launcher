@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -34,8 +35,12 @@ class Recorded(private val context: Context) {
         var track: AudioTrack? = null
         var frames = 0L
         try {
-            for ((clip, pause) in list) {
-                val (pcm, rate) = decode(clip)
+            var next = async { decode(list[0].first) }
+            for ((i, piece) in list.withIndex()) {
+                val (pcm, rate) = next.await()
+                val pause = piece.second
+                // the next piece is made ready while this one plays, so that no gap is heard between them
+                if (i + 1 < list.size) next = async { decode(list[i + 1].first) }
                 val t = track ?: open(rate).also { track = it; sound.format(rate, 1, true) }
                 val bytes = pcm + ByteArray(rate * pause / 1000 * 2)
                 sound.add(bytes)
@@ -50,9 +55,10 @@ class Recorded(private val context: Context) {
                 }
             }
             track?.let { t ->
-                t.stop() // it still plays what it was given
-                val end = SystemClock.elapsedRealtime() + 3000
-                while (t.playbackHeadPosition < frames && SystemClock.elapsedRealtime() < end) delay(30)
+                // after stop() it still plays what it was given, but its position can no longer be relied on
+                val left = (frames - t.playbackHeadPosition).coerceIn(0, t.sampleRate * 3L)
+                t.stop()
+                delay(left * 1000 / t.sampleRate)
             }
         } finally {
             track?.runCatching { pause(); flush() }
