@@ -187,6 +187,8 @@ time.sleep(1.5)
 shot("16-large-apps")
 if open_settings():
     shot("17-large-settings")
+    sh("input swipe 540 1900 540 500 400")  # About is the last one, below the first screen of large text
+    time.sleep(1)
     tap("About Naal", 3)
     time.sleep(1)
     shot("18-large-about")
@@ -514,6 +516,8 @@ home()
 time.sleep(2)
 
 print("--- the boy on the other pages")
+want("Home page", 20)  # a slow phone may still be on its way back from the widgets
+time.sleep(1)
 played = lambda: [l.split("played ")[1].split(":")[0] for l in sh("logcat -d -s Naal | grep ' played '").split("\n") if " played " in l]
 for name, swipe, there in (("apps", "900 1200 200 1200", "Apps page"), ("street", "200 1200 900 1200", "Home page"), ("month", "200 1200 900 1200", "Month page"), ("street-again", "900 1100 200 1100", "Home page"), ("apps-again", "900 1200 200 1200", "Apps page")):
     sh(f"input swipe {swipe} 200")
