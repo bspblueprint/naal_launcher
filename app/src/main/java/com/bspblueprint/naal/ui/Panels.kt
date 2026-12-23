@@ -157,6 +157,7 @@ fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now:
         Choices(listOf(false to "Tamil month", true to "Black"), store.black, look) { store.black = it }
         Txt("App names", 15f, ink)
         Choices(listOf("ta" to "தமிழ்", "both" to "Both", "en" to "English"), store.names, look) { store.names = it }
+        Txt("Hold an app and take it to the edge of the screen to put it on another page or a new one. Then swipe left or right between the pages.", 14.5f, ink)
         Toggle("Word of the day", "Guess a Tamil word under the date", store.wordOfDay, look) { store.wordOfDay = it }
     }
 

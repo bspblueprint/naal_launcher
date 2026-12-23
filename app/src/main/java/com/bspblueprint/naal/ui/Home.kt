@@ -1,5 +1,6 @@
 package com.bspblueprint.naal.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,14 +31,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -46,16 +53,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -63,13 +74,20 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.naal.Store
+import com.bspblueprint.naal.apps.App
 import com.bspblueprint.naal.apps.Apps
+import com.bspblueprint.naal.apps.Place
 import com.bspblueprint.naal.calendar.CalendarData
 import com.bspblueprint.naal.calendar.Kolam
 import com.bspblueprint.naal.calendar.TamilCalendar
@@ -79,12 +97,13 @@ import com.bspblueprint.naal.stage.Frames
 import com.bspblueprint.naal.stage.Stage
 import com.bspblueprint.naal.update.UpdateState
 import com.bspblueprint.naal.update.Updater
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.min
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 enum class Panel { NONE, WORDS, MONTH, SETTINGS }
 private enum class Drag { NONE, DRAWER, TEAR }
@@ -112,15 +131,21 @@ fun Home(
     var sheetArea by remember { mutableStateOf(Rect.Zero) }
     var scene by remember { mutableStateOf<Scene?>(null) }
 
+    // the first page is the street; the others hold only apps, with an empty one at the end while an app is being carried
+    val hands = remember { Hands() }
+    val desk = remember(store.home, store.pagesNow) { store.desk }
+    val pager = rememberPagerState { 1 + store.desk.pages.size + if (hands.carry?.moved == true) 1 else 0 }
+    val spots = remember { Spots() }
+
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
-    fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0 }
+    fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; if (pager.currentPage != 0) scope.launch { pager.animateScrollToPage(0) } }
 
     LaunchedEffect(Unit) { homePressed.collect { closeAll() } }
-    val showing = resumed && panel == Panel.NONE && drawer.value < .02f
+    val showing = resumed && panel == Panel.NONE && drawer.value < .02f && pager.settledPage == 0
     LaunchedEffect(showing) { if (showing) stage.shown() else stage.hidden() }
     LaunchedEffect(now) { if (showing) stage.minute() }
     // Back never leaves the home screen
-    BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else ahead = 0 }
+    BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else if (pager.currentPage != 0) scope.launch { pager.animateScrollToPage(0) } else ahead = 0 }
 
     val scroll = remember {
         object : NestedScrollConnection {
@@ -144,9 +169,60 @@ fun Home(
         }
     }
 
+    val context = LocalContext.current
+    fun tell(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    fun add(app: App) {
+        store.desk = store.desk.add(app.key, spots.slots, spots.cells)
+        (store.desk.find(app.key) as? Place.Cell)?.let { tell("Added to page ${it.page + 2}") }
+    }
+    fun drop(c: Carry) {
+        val to = spots.at(c.at, pager.currentPage) ?: return
+        if (to == Place.Drawer && c.from == Place.Drawer) return
+        val next = store.desk.move(c.app.key, to, spots.slots, spots.cells)
+        if (next == null) { tell("There is no room here. Take it to the edge of the screen for another page."); return }
+        store.desk = next
+        // a page before this one may have gone away
+        (next.find(c.app.key) as? Place.Cell)?.let { if (it.page + 1 != pager.currentPage) scope.launch { pager.scrollToPage(it.page + 1) } }
+    }
+    // the spot under the finger; it changes far less often than the finger moves
+    val target by remember { derivedStateOf { hands.carry?.takeIf { it.moved }?.let { spots.at(it.at, pager.currentPage) } } }
+    val edge by remember {
+        derivedStateOf {
+            val c = hands.carry
+            when { c == null || !c.moved || drawer.value > .5f -> 0; c.at.x < spots.edge -> -1; c.at.x > spots.width - spots.edge -> 1; else -> 0 }
+        }
+    }
+    val touch = LocalHapticFeedback.current
+    LaunchedEffect(edge) {
+        while (edge != 0) {
+            delay(450)
+            val to = pager.currentPage + edge
+            if (to !in 0 until pager.pageCount) break
+            touch.performHapticFeedback(HapticFeedbackType.LongPress)
+            pager.animateScrollToPage(to)
+            delay(450)
+        }
+    }
+
     val plain = LocalDensity.current.density
     Box(
-        Modifier.fillMaxSize().background(brush(look.bg) ?: SolidColor(css(look.ink))).onGloballyPositioned { height = it.size.height.toFloat().coerceAtLeast(1f) }
+        Modifier.fillMaxSize().background(brush(look.bg) ?: SolidColor(css(look.ink))).onGloballyPositioned { height = it.size.height.toFloat().coerceAtLeast(1f); spots.width = it.size.width.toFloat(); spots.edge = 34 * plain }
+            .pointerInput(Unit) {
+                // an app that is held follows the finger from here, whatever page or panel is under it
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = e.changes.firstOrNull() ?: continue
+                        hands.finger = c.position
+                        hands.down = e.changes.any { it.pressed }
+                        val held = hands.carry ?: continue
+                        held.at = c.position
+                        if (!held.moved && (c.position - held.start).getDistance() > viewConfiguration.touchSlop) { held.moved = true; if (drawer.value > 0f) slide(0f) }
+                        e.changes.forEach { it.consume() }
+                        if (!hands.down) { if (held.moved) drop(held) else hands.menu = held.app.key to held.from; hands.carry = null }
+                    }
+                }
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -156,7 +232,7 @@ fun Home(
                         kind = when {
                             abs(over.y) < abs(over.x) -> Drag.NONE
                             over.y < 0 -> Drag.DRAWER
-                            sheetArea.contains(down.position) -> Drag.TEAR
+                            pager.currentPage == 0 && sheetArea.contains(down.position) -> Drag.TEAR
                             else -> Drag.NONE
                         }
                         if (kind != Drag.NONE) c.consume()
@@ -198,7 +274,9 @@ fun Home(
                 val short = maxHeight < 720.dp
                 val ink = css(look.ink)
                 Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().height(if (short) 60.dp else 72.dp).padding(start = 18.dp, end = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    val carry = hands.carry?.takeIf { it.moved }
+                    if (carry != null) Bin(carry.from != Place.Drawer, target == Place.Drawer, look, Modifier.height(if (short) 60.dp else 72.dp).onGloballyPositioned { spots.top = it.boundsInRoot().bottom })
+                    else Row(Modifier.fillMaxWidth().height(if (short) 60.dp else 72.dp).padding(start = 18.dp, end = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Txt("${if (now.hour % 12 == 0) 12 else now.hour % 12}:%02d".format(now.minute), if (short) 36f else 41f, ink, weight = FontWeight.W700, family = Baloo, line = 1f, maxLines = 1)
                             Column(Modifier.padding(start = 10.dp)) {
@@ -213,30 +291,39 @@ fun Home(
                             Round("Tamil month calendar", { panel = Panel.MONTH }) { CalendarIcon(ink, Modifier.size(22.dp)) }
                         }
                     }
-                    val card = if (short) 148 else 156
-                    Box(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 10.dp).height((card + if (store.wordOfDay) 128 else 0).dp).onGloballyPositioned { sheetArea = it.boundsInRoot() }) {
-                        Sheet(date.plusDays(1), store, card, false, onSay)
-                        Sheet(date, store, card, pull.y > 14 * plain, onSay, Modifier.graphicsLayer {
-                            transformOrigin = TransformOrigin(.5f, 0f)
-                            val k = fall.value
-                            translationX = pull.x + (50.dp.toPx() - pull.x) * k
-                            translationY = pull.y + (820.dp.toPx() - pull.y) * k
-                            val turn = min(12f, pull.y / plain * .06f) * if (pull.x < 0) -1 else 1
-                            rotationZ = turn + (24f - turn) * k
-                            alpha = 1f - .4f * k
-                        })
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        spots.slots = if (short) 4 else 8
+                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
+                            if (page > 0) AppPage(page - 1, desk.pages.getOrElse(page - 1) { emptyMap() }, look, date, scene, apps, store, hands, spots, target)
+                            else Column(Modifier.fillMaxSize()) {
+                                val card = if (short) 148 else 156
+                                Box(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 10.dp).height((card + if (store.wordOfDay) 128 else 0).dp).onGloballyPositioned { sheetArea = it.boundsInRoot() }) {
+                                    Sheet(date.plusDays(1), store, card, false, onSay)
+                                    Sheet(date, store, card, pull.y > 14 * plain, onSay, Modifier.graphicsLayer {
+                                        transformOrigin = TransformOrigin(.5f, 0f)
+                                        val k = fall.value
+                                        translationX = pull.x + (50.dp.toPx() - pull.x) * k
+                                        translationY = pull.y + (820.dp.toPx() - pull.y) * k
+                                        val turn = min(12f, pull.y / plain * .06f) * if (pull.x < 0) -1 else 1
+                                        rotationZ = turn + (24f - turn) * k
+                                        alpha = 1f - .4f * k
+                                    })
+                                }
+                                Box(Modifier.fillMaxWidth().weight(1f).background(Gold).padding(vertical = 2.5.dp)) {
+                                    Picture(date, part, TamilCalendar.tip(date, if (ahead == 0) now.toLocalTime() else null), stage, frames, painter, store.black, { scene = it }, onBoy, Modifier.fillMaxSize())
+                                }
+                                Dock(look, date, scene, apps, store, hands, spots, target)
+                            }
+                        }
+                        Foot(look, date, pager.currentPage, pager.pageCount, Modifier.align(Alignment.BottomCenter)) { slide(1f) }
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f).background(Gold).padding(vertical = 2.5.dp)) {
-                        Picture(date, part, TamilCalendar.tip(date, if (ahead == 0) now.toLocalTime() else null), stage, frames, painter, store.black, { scene = it }, onBoy, Modifier.fillMaxSize())
-                    }
-                    Dock(look, date, scene, apps, store, if (short) 4 else 8) { slide(1f) }
                 }
             }
         }
         // the panels follow the phone's text size, up to where four apps still fit side by side
         CompositionLocalProvider(LocalDensity provides Density(plain, min(1.3f, LocalDensity.current.fontScale))) {
         if (drawer.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1 - drawer.value) * size.height }) {
-            Drawer(apps, store, look, drawer.value > .02f, scroll, { slide(0f) }) { panel = Panel.SETTINGS }
+            Drawer(apps, store, look, hands, ::add, drawer.value > .02f, scroll, { slide(0f) }) { panel = Panel.SETTINGS }
         }
         AnimatedVisibility(panel != Panel.NONE, enter = slideInVertically(tween(280)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             // keep showing the same panel while it slides away
@@ -249,45 +336,138 @@ fun Home(
             }
         }
         }
+        hands.carry?.takeIf { it.moved }?.let { c ->
+            val icon by produceState<ImageBitmap?>(null, c.app.key) { value = apps.icon(c.app) }
+            icon?.let { Image(it, null, Modifier.size(60.dp).graphicsLayer { translationX = c.at.x - size.width / 2; translationY = c.at.y - size.height * .7f; shadowElevation = 0f }) }
+        }
     }
 }
 
-/** The apps, over a soft reflection of the street and the day's own kolam. */
+/** Where things are on the screen while an app is carried, in pixels of the home screen. */
+private class Spots {
+    var width = 1f
+    var edge = 1f
+    /** Below this the pages begin; above it an app is let go to take it off the home screen. */
+    var top = 0f
+    /** How many apps fit under the street, and on a page. */
+    var slots = Store.HOME_SLOTS
+    var cells = 24
+    var dock = Rect.Zero
+    var rows = 1
+    val grids = HashMap<Int, Rect>()
+
+    fun at(p: Offset, page: Int): Place? {
+        fun cell(r: Rect, rows: Int) = ((p.y - r.top) / r.height * rows).toInt().coerceIn(0, rows - 1) * 4 + ((p.x - r.left) / r.width * 4).toInt().coerceIn(0, 3)
+        if (p.y < top) return Place.Drawer
+        if (page == 0) return if (p.y in dock.top..dock.bottom) Place.Dock(cell(dock, rows)) else null
+        val r = grids[page - 1] ?: return null
+        return if (p.y <= r.bottom) Place.Cell(page - 1, cell(r, cells / 4)) else null
+    }
+}
+
+/** How high the month's tab is, with the dots over it when there is more than one page. */
+private val TAB = 44.dp
+private val DOTS = 13.dp
+
+/** A soft reflection of the street and the day's own kolam, behind the apps. */
 @Composable
-private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: Store, count: Int, onAll: () -> Unit) {
-    val ink = css(look.panelText)
+private fun BoxScope.Ground(date: LocalDate, scene: Scene?, black: Boolean) {
     val path = remember(date) { PathParser().parsePathString(Kolam.path(date)).toPath() }
-    Box(Modifier.fillMaxWidth().background(css(look.panel)).clipToBounds()) {
-        if (!store.black) scene?.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
-        // kept as a picture: these many small curves are slow to draw again each time something above them moves
-        Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-            val k = 300.dp.toPx() / 172
-            translate(size.width / 2 - 86 * k, size.height / 2 - 92 * k) {
-                scale(k, k, Offset.Zero) {
-                    translate(6f, 6f) {
-                        drawPath(path, Gold, alpha = if (store.black) .16f else .3f, style = Stroke(1.6f))
-                        for ((x, y) in Kolam.dots) drawCircle(Gold, 1.9f, Offset(x, y), alpha = if (store.black) .16f else .3f)
-                    }
+    if (!black) scene?.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
+    // kept as a picture: these many small curves are slow to draw again each time something above them moves
+    Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+        val k = 300.dp.toPx() / 172
+        translate(size.width / 2 - 86 * k, size.height / 2 - 92 * k) {
+            scale(k, k, Offset.Zero) {
+                translate(6f, 6f) {
+                    drawPath(path, Gold, alpha = if (black) .16f else .3f, style = Stroke(1.6f))
+                    for ((x, y) in Kolam.dots) drawCircle(Gold, 1.9f, Offset(x, y), alpha = if (black) .16f else .3f)
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            val home = apps.home().take(count)
-            Column(Modifier.fillMaxWidth().padding(10.dp, 12.dp, 10.dp, 5.dp), Arrangement.spacedBy(7.dp)) {
-                for (row in home.chunked(4)) Row(Modifier.fillMaxWidth()) {
-                    for (a in row) AppIcon(a, apps, store.names, ink, true, {}, Modifier.weight(1f))
-                    repeat(4 - row.size) { Box(Modifier.weight(1f).size(1.dp)) }
+    }
+}
+
+/** The spot a carried app would go to. */
+private fun Modifier.aim(on: Boolean) = if (on) background(Gold.copy(alpha = .28f), RoundedCornerShape(16.dp)).border(1.5.dp, Gold, RoundedCornerShape(16.dp)) else this
+
+/** The apps under the street. */
+@Composable
+private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?) {
+    val ink = css(look.panelText)
+    val many = store.pagesNow.isNotEmpty()
+    Box(Modifier.fillMaxWidth().background(css(look.panel)).clipToBounds()) {
+        Ground(date, scene, store.black)
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TAB + if (many) DOTS else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val home = store.home.orEmpty().mapNotNull { apps.byKey[it] }.take(spots.slots)
+            val rows = ((home.size + 3) / 4).coerceAtLeast(1)
+            Column(Modifier.fillMaxWidth().padding(10.dp, 12.dp, 10.dp, 5.dp).onGloballyPositioned { spots.dock = it.boundsInRoot(); spots.rows = rows }, Arrangement.spacedBy(7.dp)) {
+                for (row in 0 until rows) if (home.isNotEmpty()) Row(Modifier.fillMaxWidth()) {
+                    for (i in row * 4 until row * 4 + 4) {
+                        val a = home.getOrNull(i)
+                        val here = Modifier.weight(1f).aim(aim == Place.Dock(i))
+                        if (a != null) AppIcon(a, apps, store.names, ink, hands, Place.Dock(i), true, {}, { store.desk = store.desk.without(a.key) }, here) else Box(here.height(if (aim == Place.Dock(i)) 74.dp else 1.dp))
+                    }
                 }
                 if (home.isEmpty()) Txt("Swipe up for all apps, then hold one to add it here.", 15f, ink, Modifier.padding(10.dp, 22.dp))
             }
-            val tamil = remember(date) { TamilCalendar.tamil(date) }
-            val month = TamilCalendar.monthName(tamil.month)
-            val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+        }
+    }
+}
+
+/** A page of apps after the street, on the month's color. Each app stays in the spot where it was put. */
+@Composable
+private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?) {
+    val ink = css(look.panelText)
+    Box(Modifier.fillMaxSize().background(css(look.panel)).clipToBounds()) {
+        Ground(date, scene, store.black)
+        BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp, 10.dp, 10.dp, TAB + DOTS + 4.dp).onGloballyPositioned { spots.grids[page] = it.boundsInRoot() }) {
+            val rows = (maxHeight / 92.dp).toInt().coerceIn(3, 6)
+            LaunchedEffect(rows) { spots.cells = rows * 4; val d = store.desk; d.fit(rows * 4).let { if (it != d) store.desk = it } }
+            Column(Modifier.fillMaxSize()) {
+                for (row in 0 until rows) Row(Modifier.fillMaxWidth().weight(1f)) {
+                    for (i in row * 4 until row * 4 + 4) {
+                        val a = cells[i]?.let { apps.byKey[it] }
+                        val place = Place.Cell(page, i)
+                        Box(Modifier.weight(1f).fillMaxSize().aim(aim == place), Alignment.Center) {
+                            if (a != null) AppIcon(a, apps, store.names, ink, hands, place, true, {}, { store.desk = store.desk.without(a.key) })
+                        }
+                    }
+                }
+            }
+            if (cells.isEmpty() && hands.carry != null) Txt("Let go here to start a new page", 16f, ink, Modifier.align(Alignment.Center), FontWeight.W600)
+        }
+    }
+}
+
+/** The month's tab, which opens all apps, and a dot for each page. */
+@Composable
+private fun Foot(look: Look, date: LocalDate, page: Int, pages: Int, modifier: Modifier, onAll: () -> Unit) {
+    val tamil = remember(date) { TamilCalendar.tamil(date) }
+    val month = TamilCalendar.monthName(tamil.month)
+    val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    val ink = css(look.panelText)
+    Column(modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (pages > 1) Row(Modifier.height(DOTS).semantics { contentDescription = "Page ${page + 1} of $pages" }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+            repeat(pages) { Box(Modifier.size(if (it == page) 8.dp else 6.dp).background(if (it == page) Gold else ink.copy(alpha = .5f), CircleShape)) }
+        }
+        Box(Modifier.height(TAB), Alignment.BottomCenter) {
             Txt(
                 "${month.ta} • ${month.en}", 17f, css(look.tabText),
-                Modifier.padding(top = 3.dp).background(css(look.tab), shape).border(1.5.dp, Gold, shape).clickable(onClickLabel = "All apps", onClick = onAll).padding(26.dp, 6.dp, 26.dp, 8.dp),
-                FontWeight.W700, Baloo,
+                Modifier.background(css(look.tab), shape).border(1.5.dp, Gold, shape).clickable(onClickLabel = "All apps", onClick = onAll).padding(26.dp, 6.dp, 26.dp, 8.dp),
+                FontWeight.W700, Baloo, maxLines = 1,
             )
         }
     }
 }
+
+/** Takes the place of the clock while an app is carried. */
+@Composable
+private fun Bin(remove: Boolean, on: Boolean, look: Look, modifier: Modifier) =
+    Box(modifier.fillMaxWidth().padding(14.dp, 6.dp), Alignment.Center) {
+        val shape = RoundedCornerShape(22.dp)
+        Txt(
+            if (remove) "Take off the home screen" else "Leave it out", 15.5f, css(look.tabText),
+            Modifier.fillMaxWidth().background(if (on) Color(0xFFB3261E) else css(look.tab), shape).border(1.5.dp, Gold, shape).padding(14.dp, 11.dp), FontWeight.W700, align = TextAlign.Center, maxLines = 1,
+        )
+    }

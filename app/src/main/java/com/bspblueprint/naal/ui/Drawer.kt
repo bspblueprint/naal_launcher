@@ -1,6 +1,5 @@
 package com.bspblueprint.naal.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,27 +35,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.naal.Store
+import com.bspblueprint.naal.apps.App
 import com.bspblueprint.naal.apps.Apps
+import com.bspblueprint.naal.apps.Place
 
 /** All apps, with search. [open] is false once it has slid away, which clears the search. */
 @Composable
-fun Drawer(apps: Apps, store: Store, look: Look, open: Boolean, scroll: NestedScrollConnection, onClose: () -> Unit, onSettings: () -> Unit) {
+fun Drawer(apps: Apps, store: Store, look: Look, hands: Hands, onAdd: (App) -> Unit, open: Boolean, scroll: NestedScrollConnection, onClose: () -> Unit, onSettings: () -> Unit) {
     val ink = css(look.panelText)
     var query by remember { mutableStateOf("") }
     val grid = rememberLazyGridState()
     val focus = LocalFocusManager.current
-    val context = LocalContext.current
     LaunchedEffect(open) { if (!open) { query = ""; focus.clearFocus(); grid.scrollToItem(0) } }
     val q = query.trim()
     val shown = remember(apps.all, q) { if (q.isEmpty()) apps.all else apps.all.filter { it.label.contains(q, true) || it.tamil?.contains(q) == true } }
-    val onHome = store.home.orEmpty()
+    val desk = remember(store.home, store.pagesNow) { store.desk }
     Column(Modifier.fillMaxSize().background(css(look.panel)).statusBarsPadding().imePadding().padding(horizontal = 14.dp)) {
         Heading("எல்லா செயலிகள்", "All apps", ink, onClose, Modifier.padding(top = 14.dp, bottom = 10.dp)) {
             Round("Naal settings", onSettings) { SettingsIcon(ink, Modifier.size(22.dp)) }
@@ -75,7 +74,7 @@ fun Drawer(apps: Apps, store: Store, look: Look, open: Boolean, scroll: NestedSc
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(shown, { it.key }) { a ->
-                AppIcon(a, apps, store.names, ink, a.key in onHome, { Toast.makeText(context, "Home is full. Hold an app there to remove it first.", Toast.LENGTH_LONG).show() })
+                AppIcon(a, apps, store.names, ink, hands, Place.Drawer, a.key in desk, { onAdd(a) }, { store.desk = store.desk.without(a.key) })
             }
         }
     }

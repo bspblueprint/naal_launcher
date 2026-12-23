@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.bspblueprint.naal.apps.Desk
 import com.bspblueprint.naal.talk.Who
 import java.time.LocalDateTime
 import kotlin.reflect.KProperty
@@ -73,10 +74,17 @@ class Store(context: Context) {
 
     var learned by Saved(prefs.getStringSet("learned", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet()) { v -> putStringSet("learned", v.map { it.toString() }.toSet()) }
 
-    /** Apps on the home screen, in order; null until the first list is made. */
+    /** Apps under the street, in order; null until the first list is made. */
     var home by Saved(prefs.getString("home", null)?.let { if (it.isEmpty()) emptyList() else it.split("\n") }) { putString("home", it?.joinToString("\n")) }
 
+    /** The pages after the first, as [Desk.write] writes them. */
+    var pagesNow by text("pages", ""); private set
+    var desk: Desk
+        get() = Desk(home.orEmpty(), Desk.pages(pagesNow))
+        set(d) { if (d.dock != home) home = d.dock; pagesNow = d.write() }
+
     companion object {
+        /** The most apps under the street. */
         const val HOME_SLOTS = 8
         @Volatile private var one: Store? = null
         fun of(context: Context): Store = one ?: synchronized(this) { one ?: Store(context.applicationContext).also { one = it } }
