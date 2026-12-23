@@ -342,7 +342,7 @@ def locked(name):
             im = Image.open(io.BytesIO(file)).convert("RGB")
             im.resize((432, im.height * 432 // im.width)).save(b, "JPEG", quality=70)
             print("JPEG", name + "-file", base64.b64encode(b.getvalue()).decode(), flush=True)
-    sh("wm dismiss-keyguard")
+    sh("wm dismiss-keyguard; sleep 1; input swipe 540 1900 540 600 200; sleep 1; locksettings set-disabled true")
 
 
 def changed(bit, seconds=60):
@@ -418,16 +418,30 @@ if len(sys.argv) > 3:
     sh(f"cmd package set-home-activity {PKG}/.MainActivity; appops set {PKG} REQUEST_INSTALL_PACKAGES allow; date -u {time.strftime('%m%d%H%M%Y', time.gmtime())}")
     home()
     time.sleep(8)
-    # it looks once by itself, so the button on the home screen may already be there
-    if not tap("Update", 15):
-        settings("Check now") and tap("Check now")
-        # GitHub limits how often one address may ask, and test phones share theirs
-        for _ in range(4):
-            if find("Download and install", 12):
-                break
-            print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
-            time.sleep(20)
-            tap("Check again", 2)
+    # it looks once by itself, so the button on the home screen may already be there; then the settings show the update first
+    if tap("Update", 15):
+        want("Download and install", 5)
+        home()
+        time.sleep(2)
+    # asked for in the settings, it stays in its place
+    sh(f"am force-stop {PKG}")
+    home()
+    time.sleep(6)
+    if settings("Check now"):
+        was = next((y for t, x, y in texts() if t == "App updates"), 0)
+        tap("Check now")
+        time.sleep(6)
+        now = next((y for t, x, y in texts() if t == "App updates"), 0)
+        print("App updates was at", was, "and is at", now, flush=True)
+        if abs(now - was) > 40:
+            problems.append("App updates moved")
+    # GitHub limits how often one address may ask, and test phones share theirs
+    for _ in range(4):
+        if find("Download and install", 12):
+            break
+        print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
+        time.sleep(20)
+        tap("Check again", 2)
     if tap("Download and install", 30):
         # the released version has another key than this test, so the app must say so and leave the old one in place
         want("different key", 90)
