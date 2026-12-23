@@ -351,6 +351,7 @@ class Stage(
     // ---- listening and answering ----
 
     private suspend fun listen(micAllowed: Boolean) {
+        if (store.aloud) scope.launch { voice.ready() } // so the answer isn't held up later
         go(Pose.STAND)
         val question = CompletableDeferred<String>()
         asked = question
@@ -386,8 +387,7 @@ class Stage(
         val b = Bubble(Bubble.Kind.TALK, r.who, r.title, r.body)
         if (r.who == Who.BOY) {
             bubble = b
-            talk(boy, "talk", r)
-            still(boy, "stand")
+            talk(boy, "talk", "stand", r)
         } else {
             val thatha = r.who == Who.THATHA
             bubble = null
@@ -398,8 +398,7 @@ class Stage(
             walk(guest, if (thatha) "twalk" else "awalk", 0f, if (thatha) .01415f else .01665f)
             still(guest, if (thatha) "tstand" else "astand")
             bubble = b
-            talk(guest, if (thatha) "ttalk" else "atalk", r)
-            still(guest, if (thatha) "tstand" else "astand")
+            talk(guest, if (thatha) "ttalk" else "atalk", if (thatha) "tstand" else "astand", r)
             delay(500)
             bubble = null
             guest.mirrored = true
@@ -410,15 +409,30 @@ class Stage(
         bubble = null
     }
 
-    /** Move the mouth while the voice speaks; if it can't, keep the words up long enough to read. */
-    private suspend fun talk(f: Figure, clip: String, r: Reply) = coroutineScope {
+    /**
+     * The mouth moves only while the voice can be heard: not while the phone gets its voice ready, and not in the pauses.
+     * Without a voice he stands still with his mouth closed, and the words stay up long enough to read.
+     */
+    private suspend fun talk(f: Figure, clip: String, rest: String, r: Reply) = coroutineScope {
+        still(f, rest)
+        val list = frames.clip(clip)
         val voiceDone = async { speak(r.who, r.say, asked = true) }
-        while (!voiceDone.isCompleted) play(clip, f, fps = 26)
+        val mouth = Mouth(list.size)
+        var at = SystemClock.elapsedRealtime()
+        var moving = false
+        while (!voiceDone.isCompleted) {
+            val steps = ((SystemClock.elapsedRealtime() - at) * 26 / 1000).toInt()
+            at += steps * 1000L / 26
+            val heard = voice.heard
+            if (heard != moving) { moving = heard; Log.d("Naal", if (heard) "mouth moves" else "mouth stops") }
+            mouth.move(steps, heard)?.let { i -> list[i].await()?.let { f.image = it } }
+            delay(1000L / 26)
+        }
+        if (moving) Log.d("Naal", "mouth stops")
+        still(f, rest)
         if (!voiceDone.await()) {
             bubble = bubble?.copy(note = whyQuiet(r.say.any { it.tamil }))
-            repeat(2) { play(clip, f, fps = 26) }
-            still(f, when (f) { boy -> "stand"; else -> if (r.who == Who.THATHA) "tstand" else "astand" })
-            delay((1200L + r.body.length * 55L).coerceAtMost(16_000))
+            delay((3000L + r.body.length * 55L).coerceAtMost(18_000))
         } else delay(700)
     }
 

@@ -277,6 +277,19 @@ crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8
 mine = [l for l in log.split("\n") if "AndroidRuntime" in l or "chromium" in l]
 open(f"{OUT}/log.txt", "w").write("\n".join(mine[-300:]))
 print("\n".join(l.split("Naal")[-1] for l in log.split("\n") if " played " in l or "the voice stopped" in l))
+print("--- voice and mouth")
+speech = [l for l in log.split("\n") if re.search(r"Naal.*: (voice (starts|ends)|mouth (moves|stops))", l)]
+print("\n".join(l[6:18] + l.split("Naal")[-1] for l in speech))
+# nobody may move their mouth unless the phone is speaking just then
+speaking = mouth = False
+for word in (l.rsplit(": ", 1)[-1].strip() for l in speech):
+    speaking = word == "voice starts" or speaking and word != "voice ends"
+    if word == "mouth moves":
+        mouth = True
+        if not speaking:
+            problems.append("mouth without voice")
+if not mouth and any("voice starts" in l for l in speech):
+    problems.append("voice without mouth")
 print(sh(f"dumpsys gfxinfo {PKG} | grep -E 'Total frames|Janky frames|percentile' | head -8"))
 print("memory:", sh(f"dumpsys meminfo {PKG} | grep -E 'TOTAL( PSS)?:?'").strip()[:200])
 if len(sys.argv) > 3:
