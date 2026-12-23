@@ -322,6 +322,13 @@ if len(sys.argv) > 3:
     # it looks once by itself, so the button on the home screen may already be there
     if not tap("Update", 15):
         settings("Check now") and tap("Check now")
+        # GitHub limits how often one address may ask, and test phones share theirs
+        for _ in range(4):
+            if find("Download and install", 12):
+                break
+            print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
+            time.sleep(20)
+            tap("Check again", 2)
     if tap("Download and install", 30):
         # the released version has another key than this test, so the app must say so and leave the old one in place
         want("different key", 90)

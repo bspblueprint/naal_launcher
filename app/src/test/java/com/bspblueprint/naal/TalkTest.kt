@@ -90,6 +90,7 @@ class TalkTest {
         assertEquals(Sex.WOMAN, woman.sex)
         assertEquals(Sex.MAN, man.sex)
         assertNull(Cast.sexByName("ta-IN-language"))
+        assertEquals(listOf(Sex.WOMAN, Sex.MAN), listOf("en-in-x-cxx#female_1-local", "en-in-x-cxx#male_1-local").map(Cast::sexByName))
         for (all in listOf(listOf(man, woman), listOf(woman, man))) {
             assertEquals(woman, Cast.pick(Who.AKKA, all))
             assertEquals(man, Cast.pick(Who.THATHA, all))

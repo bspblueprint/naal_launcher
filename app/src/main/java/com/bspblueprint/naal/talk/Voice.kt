@@ -14,6 +14,7 @@ import android.util.Log
 import com.bspblueprint.naal.Store
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -112,21 +113,23 @@ class Voice(private val context: Context) {
         return if (said) withContext(Dispatchers.Default) { runCatching { Tone.ofWav(file.readBytes()) }.getOrNull().also { file.delete() } } else null
     }
 
-    /** Who speaks this language here. Voices whose names say nothing are listened to once, or [every] voice when the settings ask. */
-    private suspend fun TextToSpeech.speakers(tamil: Boolean, every: Boolean): List<Speaker> {
-        val all = installed(tamil)
-        for (v in all) if (v.name !in store.voiceHz && (every || (all.size > 1 && Cast.sexByName(v.name) == null))) {
+    /** Who speaks this language here. Voices whose names say nothing are listened to once, women first. */
+    private suspend fun TextToSpeech.listed(tamil: Boolean): List<Speaker> {
+        var all = installed(tamil)
+        // an engine that has only just started may not know its voices yet
+        for (i in 1..5) if (all.isEmpty()) { delay(200); all = installed(tamil) }
+        for (v in all) if (v.name !in store.voiceHz && Cast.sexByName(v.name) == null) {
             val hz = tone(v, tamil) ?: continue
-            Log.d("Naal", "voice ${v.name}: ${hz.toInt()} Hz, by its name ${Cast.sexByName(v.name)}")
+            Log.d("Naal", "voice ${v.name}: ${hz.toInt()} Hz")
             store.voiceHz += v.name to hz.toInt().toString()
         }
-        return all.map { v -> Speaker(v.name, store.voiceHz[v.name]?.toFloatOrNull()?.let(Cast::sexByTone) ?: Cast.sexByName(v.name)) }
+        return all.map { v -> Speaker(v.name, Cast.sexByName(v.name) ?: store.voiceHz[v.name]?.toFloatOrNull()?.let(Cast::sexByTone)) }.sortedBy { it.sex?.ordinal ?: 2 }
     }
 
     /** The voices to choose from in the settings. */
     suspend fun speakers(tamil: Boolean): List<Speaker> {
         val t = right(listOf(tamil)) ?: return emptyList()
-        return one.withLock { if (t.use(tamil)) t.speakers(tamil, true) else emptyList() }
+        return one.withLock { if (t.use(tamil)) t.listed(tamil) else emptyList() }
     }
 
     /** True unless the phone is on silent or vibrate. What he says by himself waits for that; an answer to a tap doesn't. */
@@ -142,7 +145,7 @@ class Voice(private val context: Context) {
         val cast = one.withLock {
             lines.map { it.tamil }.distinct().filter { t.use(it) }.associateWith { tamil ->
                 val chosen = store.voiceOf(who, tamil)
-                val all = t.speakers(tamil, false)
+                val all = t.listed(tamil)
                 all.firstOrNull { it.name == chosen } ?: Cast.pick(who, all)
             }
         }

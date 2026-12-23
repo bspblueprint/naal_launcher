@@ -13,8 +13,8 @@ data class Speaker(val name: String, val sex: Sex?)
  */
 object Cast {
     // the letters after "-x-" in names like ta-in-x-tac-local
-    private val women = setOf("tac", "ena", "enc", "tpc", "tpf", "iob", "iog", "sfg", "gba", "gbc", "gbg", "aua", "auc")
-    private val men = setOf("tad", "end", "ene", "tpd", "iom", "iol", "rjs", "gbb", "gbd", "aub", "aud")
+    private val women = setOf("tac", "taf", "ahp", "ena", "enc", "tpc", "tpf", "iob", "iog", "sfg", "gba", "gbc", "gbg", "aua", "auc")
+    private val men = setOf("tad", "tag", "end", "ene", "tpd", "iom", "iol", "rjs", "gbb", "gbd", "aub", "aud")
 
     fun sexByName(name: String): Sex? {
         val n = name.lowercase()
@@ -27,7 +27,7 @@ object Cast {
     }
 
     /** Women speak at about 165 to 255 Hz, men at about 85 to 155. */
-    fun sexByTone(hz: Float): Sex = if (hz >= 160) Sex.WOMAN else Sex.MAN
+    fun sexByTone(hz: Float): Sex = if (hz >= 162) Sex.WOMAN else Sex.MAN
 
     /** The voice for each person when nobody has chosen one: a woman's for akka, a man's for thatha, and one of his own for the boy if there is one. */
     fun pick(who: Who, all: List<Speaker>): Speaker? {
