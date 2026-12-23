@@ -245,7 +245,7 @@ fun Home(
             when (last) {
                 Panel.WORDS -> WordsPanel(store, look) { panel = Panel.NONE }
                 Panel.MONTH -> MonthPanel(look, today, date) { panel = Panel.NONE }
-                else -> SettingsPanel(store, updater, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
+                else -> SettingsPanel(store, updater, stage.voice, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
             }
         }
         }
