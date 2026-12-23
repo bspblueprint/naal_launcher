@@ -65,6 +65,9 @@ class Stage(
     var lamp by mutableStateOf(Lamp.NONE); private set
     var bubble by mutableStateOf<Bubble?>(null); private set
 
+    /** True while a story is told: the screen then stays on, since nobody touches it for minutes. */
+    var telling by mutableStateOf(false); private set
+
     /** How far he can wander to the right, and how far off the screen a guest starts; set from the size of the picture. */
     var room = .8f
     var guestStart = .9f
@@ -394,7 +397,7 @@ class Stage(
         go(Pose.STAND)
         val question = CompletableDeferred<String>()
         asked = question
-        val chips = if (tamil) listOf("நேரம் என்ன?", "திருக்குறள்", "நல்ல நேரம்", "இன்று என்ன நாள்?") else listOf("What’s the time?", "Thirukkural", "Nalla neram", "What’s the date?")
+        val chips = if (tamil) listOf("நேரம் என்ன?", "திருக்குறள்", "இன்று ஒரு தகவல்", "கதை சொல்லு", "நல்ல நேரம்", "இன்று என்ன நாள்?") else listOf("What’s the time?", "Thirukkural", "Thagaval", "Tell a story", "Nalla neram", "What’s the date?")
         fun show(title: String, body: String) { bubble = Bubble(Bubble.Kind.LISTEN, Who.BOY, title, body, chips) }
         val listening = if (tamil) "கேட்கிறேன்…" else "I’m listening…"
         show(if (micAllowed) listening else if (tamil) "என்ன வேண்டும்?" else "What would you like to know?", "")
@@ -437,7 +440,13 @@ class Stage(
             walk(guest, if (thatha) "twalk" else "awalk", 0f, if (thatha) .01415f else .01665f)
             still(guest, if (thatha) "tstand" else "astand")
             bubble = b
-            talk(guest, if (thatha) "ttalk" else "atalk", if (thatha) "tstand" else "astand", r)
+            try {
+                telling = r.parts.size > 1
+                for (part in r.parts.ifEmpty { listOf(r) }) {
+                    bubble = b.copy(body = part.body)
+                    talk(guest, if (thatha) "ttalk" else "atalk", if (thatha) "tstand" else "astand", part)
+                }
+            } finally { telling = false }
             delay(500)
             bubble = null
             guest.mirrored = true

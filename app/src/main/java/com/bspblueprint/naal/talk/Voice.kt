@@ -12,9 +12,13 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice as AndroidVoice
 import android.util.Log
 import com.bspblueprint.naal.Store
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -26,7 +30,10 @@ import java.util.concurrent.ConcurrentHashMap
 /** Why nobody could be heard, so that the words on the screen can say it. */
 enum class Quiet { NO_ENGINE, NO_LANGUAGE, NO_VOLUME, FAILED }
 
-/** The phone's own offline voices. Each person has their own pitch and pace. */
+/**
+ * Everyone's voice. In Tamil they speak with Naal's own recordings. English, any Tamil that was never recorded, and everything of
+ * someone who was given another voice in the settings, comes from the phone's offline voices, with their own pitch and pace.
+ */
 class Voice(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var done: CompletableDeferred<Unit>? = null
@@ -36,6 +43,8 @@ class Voice(private val context: Context) {
     private val audio get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private val store = Store.of(context)
+    private val recorded = Recorded(context.applicationContext)
+    private var recording: Job? = null
     private val opening = Mutex()
     private val one = Mutex()
     private val ends = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
@@ -132,13 +141,55 @@ class Voice(private val context: Context) {
         return one.withLock { if (t.use(tamil)) t.listed(tamil) else emptyList() }
     }
 
+    /** True if Naal has Tamil voices of its own. */
+    suspend fun hasOwn() = withContext(Dispatchers.IO) { recorded.any }
+
     /** True unless the phone is on silent or vibrate. What he says by himself waits for that; an answer to a tap doesn't. */
     fun allowed(): Boolean = audio.ringerMode == AudioManager.RINGER_MODE_NORMAL
 
-    /** Says the lines and returns when they are finished. False if this phone couldn't say all of them; [quiet] then says why. */
+    /** Says the lines and returns when they are finished. False if not all of them could be said; [quiet] then says why. */
     suspend fun say(who: Who, lines: List<Line>): Boolean {
         quiet = null
         if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) { quiet = Quiet.NO_VOLUME; return false }
+        val own = store.voiceOf(who, true) == null
+        val clips = withContext(Dispatchers.IO) { lines.map { l -> if (own && l.tamil) recorded.find(who, l.text)?.let { it.dropLast(1) + (it.last().first to it.last().second + l.rest) } else null } }
+        var i = 0
+        while (i < lines.size) {
+            val start = i
+            if (clips[i] != null) {
+                while (i < lines.size && clips[i] != null) i++
+                // the phone gets its voice ready meanwhile, if it speaks next
+                if (!play(who, clips.subList(start, i).filterNotNull().flatten(), i < lines.size)) return false
+            } else {
+                while (i < lines.size && clips[i] == null) i++
+                if (!phone(who, lines.subList(start, i))) return false
+            }
+        }
+        return true
+    }
+
+    private suspend fun play(who: Who, clips: List<Pair<Recorded.Clip, Int>>, more: Boolean): Boolean = coroutineScope {
+        Log.d("Naal", "speaking as $who with Naal's own voice")
+        val sound = Sound()
+        var good = true
+        var stopped = false
+        if (more) launch { ready() }
+        val job = launch {
+            try {
+                recorded.play(clips, sound) { playing = sound; Log.d("Naal", "voice starts") }
+            } catch (e: CancellationException) { stopped = true; throw e } catch (e: Exception) { Log.w("Naal", "a recording could not be played", e); good = false } finally {
+                if (playing === sound) { playing = null; Log.d("Naal", "voice ends") }
+            }
+        }
+        recording = job
+        job.join()
+        if (recording === job) recording = null
+        if (!good) quiet = Quiet.FAILED
+        good && !stopped
+    }
+
+    /** The same, with the phone's voices. */
+    private suspend fun phone(who: Who, lines: List<Line>): Boolean {
         val t = right(lines.map { it.tamil }) ?: run { quiet = Quiet.NO_ENGINE; return false }
         t.stop()
         // everyone's own voice, found before the first word, since the engine may have to listen to its voices first
@@ -172,7 +223,7 @@ class Voice(private val context: Context) {
         return quiet == null
     }
 
-    fun stop() { playing = null; sounds.clear(); tts?.stop(); done?.complete(Unit) }
+    fun stop() { recording?.cancel(); playing = null; sounds.clear(); tts?.stop(); done?.complete(Unit) }
     fun close() { stop(); tts?.shutdown(); tts = null }
 
     private companion object { const val GOOGLE = "com.google.android.tts" }

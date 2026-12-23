@@ -37,6 +37,7 @@ import com.bspblueprint.naal.stage.Stage
 import com.bspblueprint.naal.talk.Brain
 import com.bspblueprint.naal.talk.Ear
 import com.bspblueprint.naal.talk.Kurals
+import com.bspblueprint.naal.talk.Stories
 import com.bspblueprint.naal.talk.Line
 import com.bspblueprint.naal.talk.TamilModel
 import com.bspblueprint.naal.talk.Voice
@@ -69,8 +70,9 @@ class MainActivity : ComponentActivity() {
         val updater = Updater(this, lifecycleScope, store).also { Updater.current = it }
         frames = Frames(assets)
         val kurals by lazy { Kurals.load(this) }
+        val stories by lazy { Stories.load(this) }
         val painter = ScenePainter(applicationContext)
-        val stage = Stage(lifecycleScope, store, frames, voice, Ear(this), Brain { kurals })
+        val stage = Stage(lifecycleScope, store, frames, voice, Ear(this), Brain({ stories }) { kurals })
         charge = ChargeStart(this, store) { stage.visible && stage.bubble == null }.also(lifecycle::addObserver)
 
         setContent {

@@ -42,6 +42,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -80,6 +81,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -163,6 +165,11 @@ fun Home(
     LaunchedEffect(pager.settledPage) { hands.sizing = null }
     val showing = resumed && panel == Panel.NONE && drawer.value < .02f && pager.settledPage == STREET
     LaunchedEffect(showing) { if (showing) stage.shown() else stage.hidden() }
+    val view = LocalView.current
+    DisposableEffect(stage.telling) {
+        view.keepScreenOn = stage.telling // a story lasts longer than the screen would
+        onDispose { view.keepScreenOn = false }
+    }
     LaunchedEffect(now) { if (showing) stage.minute() }
     // Back never leaves the home screen
     BackHandler { if (hands.sizing != null) hands.sizing = null else if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } else ahead = 0 }

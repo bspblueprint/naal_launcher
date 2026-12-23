@@ -51,6 +51,8 @@ fun VoicesCard(store: Store, voice: Voice, look: Look) = Card(look) {
     var visits by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) { visits++; onPauseOrDispose { } } // voices may have been added in the phone's settings
     val all by produceState<List<Speaker>?>(null, tamil, visits) { value = null; value = voice.speakers(tamil) }
+    val hasOwn by produceState(false) { value = voice.hasOwn() }
+    val own = tamil && hasOwn
     var trying by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(tamil) { trying?.cancel() }
 
@@ -63,26 +65,30 @@ fun VoicesCard(store: Store, voice: Voice, look: Look) = Card(look) {
     val language = if (tamil) "Tamil" else "English"
     when {
         list == null -> Txt("Listening to this phone’s voices…", 15f, ink)
-        list.isEmpty() -> Txt("This phone has no $language voice yet. Add one in Phone’s voices.", 15f, ink)
+        list.isEmpty() && !own -> Txt("This phone has no $language voice yet. Add one in Phone’s voices.", 15f, ink)
         else -> {
             Txt(
                 when {
+                    own && list.isEmpty() -> "Everyone speaks Tamil with a voice of their own, made for Naal. Tap to hear them."
+                    own -> "Everyone speaks Tamil with a voice of their own, made for Naal. Tap a voice to hear it and choose it. The others are this phone’s."
                     list.size == 1 -> "This phone has only one $language voice, so everyone uses it, higher or lower. Tap to hear them. You may be able to add more in Phone’s voices."
                     list.none { it.sex == Sex.WOMAN } -> "Tap a voice to hear it. None of this phone’s $language voices sounds like a woman’s, so akka’s is made higher."
                     else -> "Tap a voice to hear it and choose it."
                 }, 15f, ink,
             )
             for ((who, name) in listOf(Who.AKKA to "Akka", Who.THATHA to "Thatha", Who.BOY to "The boy")) {
-                val now = store.voiceOf(who, tamil)?.let { n -> list.firstOrNull { it.name == n } } ?: Cast.pick(who, list)
+                val chosen = store.voiceOf(who, tamil)?.let { n -> list.firstOrNull { it.name == n } }
+                val now = chosen ?: if (own) null else Cast.pick(who, list)
+                fun hear() { val old = trying; trying = scope.launch { old?.cancel(); voice.say(who, listOf(Line(sample(who, tamil), tamil))) } }
                 Txt(name, 15f, ink, weight = FontWeight.W600)
                 FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(7.dp), Arrangement.spacedBy(7.dp)) {
+                    if (own) Choice("Naal’s own", now == null, look) { store.setVoice(who, true, null); hear() }
                     list.forEachIndexed { i, s ->
                         val nth = list.take(i + 1).count { it.sex == s.sex }
                         val kind = when (s.sex) { Sex.WOMAN -> "Woman"; Sex.MAN -> "Man"; null -> "Voice" }
-                        Choice(if (list.size == 1) "Hear it" else "$kind $nth", s == now, look) {
-                            if (list.size > 1) store.setVoice(who, tamil, s.name)
-                            val old = trying
-                            trying = scope.launch { old?.cancel(); voice.say(who, listOf(Line(sample(who, tamil), tamil))) }
+                        Choice(if (list.size == 1 && !own) "Hear it" else "$kind $nth", s == now, look) {
+                            if (list.size > 1 || own) store.setVoice(who, tamil, s.name)
+                            hear()
                         }
                     }
                 }
