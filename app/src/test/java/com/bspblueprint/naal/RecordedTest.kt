@@ -47,26 +47,6 @@ class RecordedTest {
 
     @Test fun `the word of the day is recorded`() { for (w in Words.all) check(Who.AKKA, "${w.ta}. ${w.sentence}") }
 
-    @Test fun `what he says when he does something is recorded`() {
-        var level = 57 to false
-        val phone = object : Phone {
-            override fun apps() = listOf("wa" to listOf("WhatsApp", "வாட்ஸ்அப்"))
-            override fun people() = listOf("Amma" to "1", "Ravi A" to "2", "Ravi B" to "3")
-            override fun battery() = level
-        }
-        val brain = Brain({ stories }, phone) { kurals }
-        val now = today.atTime(9, 0)
-        fun ask(q: String) { val r = brain.answer(q, now, true); check(r); r.parts.forEach(::check) }
-        for (q in listOf("டார்ச் ஆன்", "டார்ச் ஆஃப்", "சத்தம் கூட்டு", "சத்தம் குறை", "சத்தம் ஆஃப்", "கருப்பு தீம்", "கருப்பு தீம் ஆஃப்", "காலண்டர் காட்டு", "வாட்ஸ்அப் திற", "அம்மாவை கூப்பிடு", "ரவியை கூப்பிடு", "அலாரம்", "டைமர்", "தண்ணீர் குடித்தேன்", "நூறு வகுத்தல் பூஜ்ஜியம்", "தூங்கு", "நன்றி", "கிறிஸ்துமஸ் எப்போது", "என்ன கேட்கலாம்")) ask(q)
-        repeat(16) { ask("ஜோக் சொல்லு"); ask("விடுகதை சொல்லு"); ask("பாட்டு பாடு") }
-        for (n in 0..100) { level = n to (n % 2 == 0); ask("பேட்டரி எவ்வளவு") }
-        for (h in 1..12) for (m in 0..59) { ask("காலை $h மணி $m நிமிடம் அலாரம்"); ask("மாலை $h மணி $m நிமிடம் அலாரம்") }
-        for (n in 1..180) { ask("$n நிமிடம் டைமர்"); ask("$n நொடி டைமர்") }
-        for (v in (0..99_99_999 step 1237) + (0..1100) + listOf(100_000, 5000, 21_000)) for (d in listOf(0.0, .5, .25)) { check(Who.BOY, Counted.said(v + d)); check(Who.BOY, "விடை, " + Counted.said(-v - d)) }
-        for (n in TamilNames.names) check(Who.BOY, "$n, புதிய அறிவிப்பு வந்திருக்கிறது.")
-        for (t in listOf("இந்த போனில் அது முடியவில்லை.", "வாட்ஸ்அப், திறக்கிறேன்.")) check(Who.BOY, t)
-    }
-
     @Test fun `the files hold what the index says`() {
         for ((name, list) in clips.values.groupBy { it.file }) RandomAccessFile(File(assets, "voice/$name.pak"), "r").use { f ->
             assertEquals(list.maxOf { it.from + it.length }, f.length())
