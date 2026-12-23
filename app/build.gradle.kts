@@ -55,7 +55,7 @@ android {
         compose = true
         buildConfig = true
     }
-    androidResources { noCompress += "webp" }
+    androidResources { noCompress += listOf("webp", "pak") }
     // smaller to download, and unpacked when it is installed
     packaging { jniLibs.useLegacyPackaging = true }
     testOptions { unitTests.isReturnDefaultValues = true }

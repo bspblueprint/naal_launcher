@@ -52,11 +52,12 @@ class Store(context: Context) {
     var aloud by flag("aloud", true)
     var micAsked by flag("micAsked", false)
 
-    /** The voices chosen for each person and language, and how high each voice was found to be, in Hz. */
+    /** The phone's voices chosen for each person and language (in Tamil, none means Naal's own), and how high each voice was found to be, in Hz. */
     private var voices by pairs("voices")
     var voiceHz by pairs("voiceHz")
-    fun voiceOf(who: Who, tamil: Boolean): String? = voices["$who-$tamil"]
-    fun setVoice(who: Who, tamil: Boolean, name: String) { voices = voices + ("$who-$tamil" to name) }
+    private fun voiceKey(who: Who, tamil: Boolean) = if (tamil) "$who-ta" else "$who-false"
+    fun voiceOf(who: Who, tamil: Boolean): String? = voices[voiceKey(who, tamil)]
+    fun setVoice(who: Who, tamil: Boolean, name: String?) { voices = if (name == null) voices - voiceKey(who, tamil) else voices + (voiceKey(who, tamil) to name) }
 
     /** How often he does something by himself, in minutes. */
     var actEvery by number("actEvery", 60)

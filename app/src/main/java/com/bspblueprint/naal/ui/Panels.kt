@@ -202,7 +202,7 @@ fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now:
 
     Txt(
         "Naal ${BuildConfig.VERSION_NAME}. Thithi and star are worked out for sunrise in Chennai. Rahu kalam, Yamagandam, Kuligai and Nalla neram follow the usual printed weekday tables, which take sunrise as 6 AM. " +
-            "Some almanacs differ by a day. Moon-based festival dates and muhurtham days are filled in up to December 2027.\n\nThirukkural meanings: Kalaignar M. Karunanidhi (Tamil), W. H. Drew and John Lazarus (English). Tamil listening: IndicConformer by AI4Bharat, MIT License. Fonts: Baloo Thambi 2 and Mukta Malar by Ek Type. The street and its people were made for Naal.",
+            "Some almanacs differ by a day. Moon-based festival dates and muhurtham days are filled in up to December 2027.\n\nThirukkural meanings: Kalaignar M. Karunanidhi (Tamil), W. H. Drew and John Lazarus (English). Tamil voices: made with Indic-TTS by AI4Bharat, from recordings by IIT Madras. Tamil listening: IndicConformer by AI4Bharat, MIT License. Fonts: Baloo Thambi 2 and Mukta Malar by Ek Type. The street and its people were made for Naal.",
         13.5f, css(look.panelText),
     )
 }
