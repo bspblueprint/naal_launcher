@@ -34,6 +34,7 @@ import com.bspblueprint.naal.talk.Brain
 import com.bspblueprint.naal.talk.Ear
 import com.bspblueprint.naal.talk.Kurals
 import com.bspblueprint.naal.talk.Line
+import com.bspblueprint.naal.talk.TamilModel
 import com.bspblueprint.naal.talk.Voice
 import com.bspblueprint.naal.talk.Who
 import com.bspblueprint.naal.ui.Home
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_BACKGROUND) frames.trim()
+        if (level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_CRITICAL) TamilModel.drop()
     }
 
     override fun onDestroy() {

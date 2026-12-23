@@ -140,7 +140,8 @@ fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime
         Txt("Talk to him in", 15f, ink)
         Choices(listOf("en" to "English", "ta" to "தமிழ்"), store.talk, look) { store.talk = it }
         Toggle("Speak aloud", "When you tap him, he always answers aloud. By himself he stays quiet on silent and vibrate.", store.aloud, look) { store.aloud = it }
-        Txt("Tap him and ask the time, the date, Nalla neram, Rahu kalam, the next Amavasai, a festival like Thai Pusam, or a Thirukkural. The microphone is used only after you tap him.", 14.5f, ink)
+        Txt("Tap him and ask the time, the date, Nalla neram, Rahu kalam, the next Amavasai, a festival like Thai Pusam, or a Thirukkural. The microphone is used only after you tap him.\n\n" +
+            if (store.talk == "ta") "Tamil is understood inside Naal, without the internet." else "English uses the phone’s own speech-to-text. Tamil is understood inside Naal, without the internet.", 14.5f, ink)
         Pill("Phone’s voices", css(look.button), ink) { runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
@@ -167,7 +168,7 @@ fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime
 
     Txt(
         "Naal ${BuildConfig.VERSION_NAME}. Thithi and star are worked out for sunrise in Chennai. Rahu kalam, Yamagandam, Kuligai and Nalla neram follow the usual printed weekday tables, which take sunrise as 6 AM. " +
-            "Some almanacs differ by a day. Moon-based festival dates and muhurtham days are filled in up to December 2027.\n\nThirukkural meanings: Kalaignar M. Karunanidhi (Tamil), W. H. Drew and John Lazarus (English). Fonts: Baloo Thambi 2 and Mukta Malar by Ek Type. The street and its people were made for Naal.",
+            "Some almanacs differ by a day. Moon-based festival dates and muhurtham days are filled in up to December 2027.\n\nThirukkural meanings: Kalaignar M. Karunanidhi (Tamil), W. H. Drew and John Lazarus (English). Tamil listening: IndicConformer by AI4Bharat, MIT License. Fonts: Baloo Thambi 2 and Mukta Malar by Ek Type. The street and its people were made for Naal.",
         13.5f, css(look.panelText),
     )
 }
