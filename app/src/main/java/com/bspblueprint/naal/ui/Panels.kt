@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,10 +55,14 @@ import com.bspblueprint.naal.Store
 import com.bspblueprint.naal.calendar.Words
 import com.bspblueprint.naal.calendar.ap
 import com.bspblueprint.naal.calendar.hm
+import com.bspblueprint.naal.lock.LockPicture
 import com.bspblueprint.naal.saver.SaverActivity
 import com.bspblueprint.naal.update.Release
 import com.bspblueprint.naal.update.UpdateState
 import com.bspblueprint.naal.update.Updater
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 
 @Composable
@@ -154,8 +159,18 @@ fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime
     }
 
     Card(look) {
+        val scope = rememberCoroutineScope()
+        Toggle(
+            "Picture on the lock screen", "A still picture of today’s street with the Tamil date. It takes the place of your lock screen picture, and changes with the day and the hour. Your home wallpaper stays.",
+            store.lockPicture, look,
+        ) { store.lockPicture = it; if (!it) scope.launch { withContext(NonCancellable) { LockPicture.remove(context, store) } } }
+        Txt("Naal can’t bring your old picture back. If you switch this off, choose one again in the phone’s settings.", 14.5f, ink)
+    }
+
+    Card(look) {
         Txt("Screen saver", 18f, title, weight = FontWeight.W700, family = Baloo)
         Txt("The time, the Tamil date and the street, on black. The phone can start it by itself while it charges, once Naal is chosen in the phone’s screen saver settings.", 15f, ink)
+        Toggle("Start when I plug in the charger", "Only while Naal’s home screen is open. A touch closes it. After half an hour the screen may turn off as usual.", store.saverOnCharge, look) { store.saverOnCharge = it }
         Pill("Show it now", css(look.tab), css(look.tabText)) { context.startActivity(Intent(context, SaverActivity::class.java)) }
         Pill("Phone’s screen saver settings", css(look.button), ink) {
             runCatching { context.startActivity(Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

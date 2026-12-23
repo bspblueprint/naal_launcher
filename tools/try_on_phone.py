@@ -219,6 +219,67 @@ sh("input tap 540 1200; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 home()
 time.sleep(2)
 
+print("--- the charger, on the home screen")
+# the pretend charger first goes out, then in
+top = lambda: "SaverActivity" in sh("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'")
+sh("svc power stayon false; cmd battery unplug")
+time.sleep(3)
+sh("cmd battery set ac 1")
+time.sleep(9)
+print("the screen saver", "opened" if top() else "DID NOT OPEN", flush=True)
+if not top():
+    problems.append("charger")
+shot("48-charger")
+sh("input tap 540 1200")
+time.sleep(3)
+if top():
+    problems.append("a touch did not close it")
+sh("cmd battery unplug; sleep 2; cmd battery set ac 1")
+time.sleep(9)
+if top():
+    problems.append("it came straight back after a touch")
+sh("am start -a android.settings.SETTINGS; sleep 3; cmd battery unplug; sleep 2; cmd battery set ac 1")
+time.sleep(9)
+if top():
+    problems.append("it opened over another app")
+sh("cmd battery reset; svc power stayon true")
+home()
+time.sleep(2)
+
+print("--- the lock screen")
+
+
+def lock(name):
+    sh("input keyevent KEYCODE_SLEEP; sleep 2; input keyevent KEYCODE_WAKEUP")
+    time.sleep(3)
+    shot(name)
+    sh("wm dismiss-keyguard")
+    home()
+    time.sleep(2)
+
+
+if settings("Picture on the lock screen"):
+    shot("49-lock-setting")
+    tap("Picture on the lock screen")
+    time.sleep(12)
+    lock("49-lock-picture")
+    # hours later, with another app open, the alarm has to change it
+    sh("am start -a android.settings.SETTINGS")
+    clock("2026-12-22", 18, 0)
+    time.sleep(25)
+    lock("49-lock-picture-evening")
+    if settings("Picture on the lock screen"):
+        tap("Picture on the lock screen")
+        time.sleep(3)
+        lock("49-lock-picture-off")
+    done = [l for l in adb("logcat", "-d", check=False).decode("utf8", "replace").split("\n") if "lock screen picture" in l]
+    print("\n".join(done), flush=True)
+    if not any("-1-" in l.split("set:")[-1] or "-2-" in l for l in done) or not any("-4-" in l for l in done):
+        problems.append("lock screen picture")
+    clock("2026-12-22", 10)
+    home()
+    time.sleep(6)
+
 print("--- talking to him")
 if tap("Talk to him"):
     time.sleep(1.5)
