@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -71,7 +73,7 @@ abstract class JoinModel : DefaultTask() {
     @TaskAction fun join() {
         val file = out.get().file("tamil/tamil.onnx").asFile
         file.parentFile.mkdirs()
-        val sum = java.security.MessageDigest.getInstance("SHA-256")
+        val sum = MessageDigest.getInstance("SHA-256")
         file.outputStream().use { o -> pieces.files.sortedBy { it.name }.forEach { p -> val b = p.readBytes(); sum.update(b); o.write(b) } }
         val found = sum.digest().joinToString("") { "%02x".format(it) }
         check(found == "e50759af4ef7ccec24bf484aad0305c38c8834efd3903ee4dbb44762c17d3cef") { "The Tamil model is damaged: $found" }
