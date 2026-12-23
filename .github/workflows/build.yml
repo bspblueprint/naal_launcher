@@ -83,6 +83,11 @@ jobs:
           name: Naal-old
           path: old/old.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Naal-apk
+          path: out/*.apk
+
       # the app with its own tests, which have the test phone say Tamil questions and check that he understands them
       - name: Build the listening test
         if: github.event_name != 'push'
@@ -97,11 +102,6 @@ jobs:
         with:
           name: Naal-listen
           path: listen/*.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Naal-apk
-          path: out/*.apk
 
       - name: Publish release
         if: github.ref == 'refs/heads/main'
