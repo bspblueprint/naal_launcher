@@ -13,26 +13,36 @@ import java.util.Locale
 
 enum class Who { BOY, THATHA, AKKA }
 
-/** Something to say aloud. [tamil] picks the voice, and [rest] is a longer breath after it, in milliseconds. */
-data class Line(val text: String, val tamil: Boolean, val rest: Int = 0)
+/** Something to say aloud. [tamil] picks the voice, [rest] is a longer breath after it, in milliseconds, and a [sung] line is only ever sung. */
+data class Line(val text: String, val tamil: Boolean, val rest: Int = 0, val sung: Boolean = false)
 
-/** What to show and what to say. [understood] is false when the question made no sense to him. A story comes in [parts], shown and said one after another. */
-data class Reply(val who: Who, val title: String, val body: String, val say: List<Line>, val understood: Boolean = true, val parts: List<Reply> = emptyList())
+/**
+ * What to show and what to say. [understood] is false when the question made no sense to him. A story comes in [parts], shown and
+ * said one after another. [before] and [after] are what he plays around his words, and [clip] is how he moves while he says them.
+ * [choices] are shown as buttons; he waits [pause] milliseconds for one, and does what it stands for.
+ */
+data class Reply(
+    val who: Who, val title: String, val body: String, val say: List<Line>, val understood: Boolean = true, val parts: List<Reply> = emptyList(),
+    val act: Act? = null, val before: String? = null, val after: String? = null, val clip: String? = null, val choices: List<Pair<String, Act?>> = emptyList(), val pause: Int = 20_000,
+)
 
 /**
  * Answers a spoken question from what the launcher already knows. Nothing here uses the internet.
  * Speech-to-text spells Tamil words in many ways, so each topic is found by the bits that stay the same.
  */
-class Brain(private val stories: () -> Stories = { error("no stories here") }, private val kurals: () -> Kurals) {
+class Brain(private val stories: () -> Stories = { error("no stories here") }, phone: Phone? = null, private val kurals: () -> Kurals) {
     private val english: Locale = Locale.forLanguageTag("en-IN")
     private val ta = Locale.forLanguageTag("ta-IN")
 
+    private val orders = Orders(phone) { d, today, tamil, en, inTamil -> on(d, today, tamil, en, inTamil) }
     private val near by lazy { Near(feasts.map { it.ta }) }
 
     /** Answers what was heard. Tamil is first set right against the questions he knows, since words that sound alike get mixed up. */
     fun answer(heard: String, now: LocalDateTime, tamil: Boolean): Reply {
         if (heard.none { it in '\u0B80'..'\u0BFF' }) return find(heard, now, tamil)
         val (question, like) = near.best(heard)
+        // with a name or a number in it, it is no question he knows by heart
+        if (like < .95f) orders.answer(heard, now, tamil)?.let { return it }
         if (like >= Near.SURE) return find(question, now, tamil)
         val r = find(heard, now, tamil)
         return if (r.understood || like < Near.LIKELY) r else find(question, now, tamil)
@@ -41,6 +51,7 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
     private fun find(heard: String, now: LocalDateTime, tamil: Boolean): Reply {
         val q = heard.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
         val today = now.toLocalDate()
+        orders.answer(heard, now, tamil)?.let { return it }
         fun has(vararg bits: String) = bits.any { it in q }
 
         if (has("kural", "kurral", "thiruk", "tiruk", "valluvar", "குறள்", "வள்ளுவ")) return kural(q, today, tamil)
@@ -155,8 +166,8 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         val leftTa = when (n) { 0L -> "அது இன்று."; 1L -> "அது நாளை."; else -> "இன்னும் $n நாட்கள்." }
         val k = TamilCalendar.tamil(d)
         return say(
-            Who.BOY, tamil, en, inTamil, "$en is on $e. $left",
-            "$inTamil ${d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ta))}, ${TamilCalendar.weekdayLong(d)}, ${TamilCalendar.monthName(k.month).ta} ${k.day}. $leftTa",
+            Who.BOY, tamil, en, inTamil.ifEmpty { d.format(DateTimeFormatter.ofPattern("d MMMM", ta)) }, "$en is on $e. $left",
+            "${if (inTamil.isEmpty()) "" else "$inTamil "}${d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ta))}, ${TamilCalendar.weekdayLong(d)}, ${TamilCalendar.monthName(k.month).ta} ${k.day}. $leftTa",
         )
     }
 
