@@ -141,11 +141,22 @@ class Stage(
         }
     }
 
-    /** On the screen saver he only rests and, when asked to, does a small thing. */
-    fun saver(act: Boolean) {
+    /** On the screen saver he does one small thing after another, a few seconds apart, until it closes. */
+    fun saver() {
         visible = true
         if (busy) return
-        run { val h = clock().hour; if (act) small(h) else { if (boy.image == null) settle(h) else back() } }
+        run {
+            val hour = clock().hour
+            pose = if (rest(hour) == Pose.SLEEP) Pose.SLEEP else Pose.STAND
+            still(boy, if (pose == Pose.SLEEP) "sleep" else "stand")
+            lamp = if (hour in 18..21) Lamp.OFF else Lamp.NONE
+            withTimeoutOrNull(8000) { while (!streetReady) delay(100) }
+            var turn = 0
+            while (true) {
+                delay(if (pose == Pose.SLEEP) 5000 else 2500)
+                lively(clock().hour, turn++)
+            }
+        }
     }
 
     fun tapped(micAllowed: Boolean) {
@@ -285,6 +296,33 @@ class Stage(
             else -> { play("stir", fps = 18); still(boy, "sleep") }
         }
         settle(hour)
+    }
+
+    /** What he does on the screen saver: standing, walking and sitting by day, and only turning over in his sleep at night. */
+    private suspend fun lively(hour: Int, turn: Int) {
+        val evening = hour in 18..21
+        if (!evening) lamp = Lamp.NONE
+        if (rest(hour) == Pose.SLEEP) { go(Pose.SLEEP); play("stir", fps = 18); still(boy, "sleep"); return }
+        if (evening && lamp != Lamp.LIT) { go(Pose.SIT); lamp = Lamp.OFF; play("light", fps = 20) { if (it >= .6f) lamp = Lamp.LIT }; lamp = Lamp.LIT; still(boy, "sit"); return }
+        val turns = when (hour) {
+            in 5..9 -> listOf("stretch", "stroll", "wave", "ball", "cheer")
+            in 10..13 -> listOf("ball", "stroll", "fan", "drink", "dance")
+            in 14..17 -> listOf("stroll", "ball", "wave", "dance", "cheer")
+            else -> listOf("wavesit", "stroll", "cheer", "wave", "dance")
+        }
+        val what = turns[turn % turns.size]
+        val sitting = what == "fan" || what == "wavesit"
+        go(if (sitting) Pose.SIT else Pose.STAND)
+        when (what) {
+            "stroll" -> stroll()
+            "ball" -> repeat(5) { play("ball", fps = 36) }
+            "fan" -> repeat(5) { play("fan", fps = 28) }
+            "dance", "cheer" -> repeat(2) { play(what) }
+            "drink" -> { play("offer"); play("drink", fps = 24) }
+            "stretch" -> play("stretch", fps = 22)
+            else -> play(what)
+        }
+        still(boy, if (sitting) "sit" else "stand")
     }
 
     /** Here and there: to the right, a look around, and back to his spot. */
