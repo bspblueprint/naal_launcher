@@ -290,9 +290,25 @@ if len(sys.argv) > 3:
     if not tap("Update", 15):
         settings("Check now") and tap("Check now")
     if tap("Download and install", 30):
-        # the released version has another key than this test, so the app must say so and leave the old one in place
-        want("different key", 90)
+        # with the same key, Android asks and then installs over the old version; with another key, the app must say so and leave the old one in place
+        end = time.time() + 120
+        while time.time() < end and not find("different key", 0) and not find("Do you want to install an update", 0):
+            time.sleep(2)
         shot("50-update")
+        if find("different key", 0):
+            print("ok   another key was refused", flush=True)
+        elif button := next(((x, y) for t, x, y in texts() if t.lower() in ("install", "update")), None):
+            sh(f"input tap {button[0]} {button[1]}")
+            time.sleep(25)
+            now = sh(f"dumpsys package {PKG} | grep versionCode").strip()
+            print("after the update:", now, flush=True)
+            if "versionCode=1 " in now + " ":
+                problems.append("update not installed")
+            home()
+            want("Tamil month calendar", 30)
+            shot("51-updated")
+        else:
+            problems.append("no answer to the update")
 if crash:
     print("\n".join(crash[:80]))
     problems.append("crash")
