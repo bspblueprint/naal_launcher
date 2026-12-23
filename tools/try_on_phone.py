@@ -101,6 +101,185 @@ sh(f"cmd package set-home-activity {PKG}/.MainActivity")
 sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 adb("logcat", "-c")
 NAME = re.search(r"versionName=(\S+)", sh(f"dumpsys package {PKG}")).group(1)
+print("WebView:", sh("dumpsys package com.google.android.webview | grep versionName").strip().split("\n")[0])
+
+home()
+want("Margazhi", 30)
+time.sleep(4)
+shot("01-morning-wakes-up")
+want("I drank", 40)
+time.sleep(2)
+shot("02-water-reminder")
+time.sleep(3.5)
+shot("03-water-offer")
+tap("I drank")
+time.sleep(2.2)
+shot("04-drinking")
+time.sleep(2.2)
+shot("05-happy")
+time.sleep(6)
+shot("06-morning")
+
+print("--- all apps, search, settings")
+sh("input swipe 540 2000 540 700 250")
+time.sleep(1.5)
+want("All apps")
+shot("07-all-apps")
+if find("Naal settings", 0) or find("Close", 0):
+    problems.append("the app list still has its buttons")
+sh("input swipe 540 900 540 2000 250")
+time.sleep(1.5)
+if find("Search apps", 0):
+    problems.append("a swipe down did not close the app list")
+open_settings()
+want("Water reminder")
+shot("08-settings")
+for group in ("Home screen", "The boy, ", "Water reminder", "Lock screen", "Screen saver", "App updates", "About Naal"):
+    if tap(group, 3):
+        time.sleep(1)
+        shot("09-settings-" + re.sub(r"[^a-z]+", "-", group.lower()).strip("-"))
+        if group in ("The boy, ", "About Naal"):
+            sh("input swipe 540 1900 540 500 400")
+            time.sleep(1)
+            shot("09-settings-" + re.sub(r"[^a-z]+", "-", group.lower()).strip("-") + "-more")
+        tap("Back", 3)
+        time.sleep(1)
+home()
+time.sleep(1.5)
+
+print("--- a narrower screen with large text, like many real phones")
+sh("wm density 540; settings put system font_scale 1.3")
+time.sleep(4)
+home()
+time.sleep(3)
+shot("15-large-home")
+sh("input swipe 540 2000 540 700 250")
+time.sleep(1.5)
+shot("16-large-apps")
+if open_settings():
+    shot("17-large-settings")
+    sh("input swipe 540 1900 540 500 400")  # About is the last one, below the first screen of large text
+    time.sleep(1)
+    tap("About Naal", 3)
+    time.sleep(1)
+    shot("18-large-about")
+home()
+sh("wm density 480; settings put system font_scale 1.15")  # a Realme X with its usual display size
+time.sleep(4)
+home()
+time.sleep(3)
+shot("19-realme-home")
+sh("input swipe 540 2000 540 700 250")
+time.sleep(1.5)
+shot("19-realme-apps")
+home()
+sh("wm density reset; settings put system font_scale 1.0")
+time.sleep(4)
+
+print("--- the month")
+if find("Tamil month calendar", 0):
+    problems.append("the calendar button is still at the top")
+sh("input swipe 200 1200 900 1200 200")
+time.sleep(1.5)
+if want("Tamil month calendar") and want("Month page"):
+    want("Days to remember")
+    time.sleep(1)
+    shot("40-month")
+    tap("Next month")
+    want("Thai Pongal")
+    shot("41-next-month")
+    # a swipe over the days goes back to the street, and so does the back key
+    sh("input swipe 900 1100 200 1100 200")
+    time.sleep(1.5)
+    want("Home page")
+    sh("input swipe 200 1200 900 1200 200")
+    time.sleep(1.5)
+    want("Month page")
+    if find("Thai Pongal", 0):
+        problems.append("the calendar did not go back to this month")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1.5)
+    want("Home page")
+
+
+print("--- black theme")
+if settings("Tamil month"):
+    tap("Black")
+    time.sleep(1)
+    shot("42-black-settings")
+    tap("Back", 3)
+    time.sleep(1)
+    shot("42-black-groups")
+    tap("About Naal", 3)
+    time.sleep(1)
+    shot("42-black-about")
+    home()
+    time.sleep(2)
+    shot("43-black-home")
+    sh("input swipe 200 1200 900 1200 200")
+    time.sleep(1.5)
+    if want("Tamil month calendar"):
+        shot("44-black-month")
+    home()
+    time.sleep(1)
+    if tap("Talk to him"):
+        time.sleep(3)
+        shot("45-black-listening")
+        sh("input tap 540 1500")
+    home()
+    time.sleep(2)
+    settings("Tamil month")
+    tap("Tamil month")
+    home()
+    time.sleep(1)
+
+print("--- screen saver")
+if settings("Show it now"):
+    tap("Show it now")
+    time.sleep(8)
+    shot("46-saver")
+    # he does something every few seconds, and never the same thing for long
+    was = sh("logcat -d -s Naal | grep -c ' played '")
+    time.sleep(35)
+    acts = [l.split("played ")[1].split(":")[0] for l in sh("logcat -d -s Naal | grep ' played '").split("\n") if " played " in l][int(was or 0):]
+    print("in 35 seconds of the screen saver he did:", " ".join(acts), flush=True)
+    if len(set(acts)) < 3:
+        problems.append("the screen saver hardly moves")
+    shot("46-saver-later")
+    sh("input tap 540 1200")
+    time.sleep(1)
+    home()
+sh(f"settings put secure screensaver_enabled 1; settings put secure screensaver_components {PKG}/.saver.NaalDream; am start -n com.android.systemui/.Somnambulator")
+time.sleep(8)
+shot("47-phones-own-saver")
+if PKG not in sh("dumpsys dreams"):
+    print("MISSING the phone's own screen saver", flush=True)
+    problems.append("dream")
+sh("input tap 540 1200; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+home()
+time.sleep(2)
+
+print("--- talking to him")
+if tap("Talk to him"):
+    time.sleep(1.5)
+    shot("10-listening")
+    if tap("Thirukkural"):
+        time.sleep(2)
+        shot("11-thatha-comes")
+        want("Thirukkural ")
+        time.sleep(1)
+        shot("12-thatha-kural")
+        time.sleep(22)
+if tap("Talk to him"):
+    if tap("the time"):
+        time.sleep(3.2)
+        want("now.")
+        shot("13-akka-time")
+        time.sleep(8)
+
+print("--- app pages")
+
+
 def finger(kind, x, y):
     return sh(f"input motionevent {kind} {int(x)} {int(y)} 2>&1")
 def carry(name, path, picture=None):
@@ -147,6 +326,8 @@ def middle(t):
     b = re.search(r'content-desc="[^"]* widget"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("uiautomator dump /sdcard/ui.xml >/dev/null; cat /sdcard/ui.xml"))
     return tuple(map(int, b.groups())) if b else None
 print("--- the boy on the other pages")
+want("Home page", 20)  # a slow phone may still be on its way back from the widgets
+time.sleep(1)
 played = lambda: [l.split("played ")[1].split(":")[0] for l in sh("logcat -d -s Naal | grep ' played '").split("\n") if " played " in l]
 for name, swipe, there in (("apps", "900 1200 200 1200", "Apps page"), ("street", "200 1200 900 1200", "Home page"), ("month", "200 1200 900 1200", "Month page"), ("street-again", "900 1100 200 1100", "Home page"), ("apps-again", "900 1200 200 1200", "Apps page")):
     sh(f"input swipe {swipe} 200")
