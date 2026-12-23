@@ -372,6 +372,8 @@ if settings("Picture on the lock screen"):
     time.sleep(25)  # the next one is painted meanwhile
     sets = lambda: int(sh("logcat -d -s Naal | grep -c 'picture set'").strip() or 0)
     before = sets()
+    home()  # out of the settings first
+    time.sleep(1)
     if settings("Put it up again"):
         shot("49-lock-status")
         tap("Put it up again")
