@@ -443,8 +443,9 @@ if tap("Add a widget"):
                 problems.append("widget not kept")
             else:
                 cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
-                sh(f"input swipe {cx} {cy} {cx + 500} {cy} 200")
+                sh(f"input swipe {box[0] + 60} {cy} {box[0] + 860} {cy} 250")
                 time.sleep(1.5)
+                print("swiped back over it to:", page(), flush=True)
                 if page() != "Home page":
                     problems.append("swipe over a widget")
                 sh("input swipe 900 1200 200 1200 200")

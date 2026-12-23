@@ -154,7 +154,8 @@ fun WidgetsPanel(look: Look, widgets: Widgets, span: (AppWidgetProviderInfo) -> 
                     Modifier.fillMaxWidth().background(css(look.button), shape).border(1.2.dp, Gold, shape).clickable { onPick(info, size) }.padding(12.dp),
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(96.dp, 76.dp), Alignment.Center) { preview?.let { Image(it, null, Modifier.widthIn(max = 96.dp).heightIn(max = 76.dp)) } }
+                    // many previews are white, for the dark page they will stand on
+                    Box(Modifier.size(96.dp, 76.dp).background(css(look.panel), RoundedCornerShape(10.dp)).padding(6.dp), Alignment.Center) { preview?.let { Image(it, null, Modifier.widthIn(max = 84.dp).heightIn(max = 64.dp)) } }
                     Column(Modifier.weight(1f)) {
                         Txt(widgets.name(info), 15.5f, ink, weight = FontWeight.W700)
                         Txt("${size.first} × ${size.second}", 14f, ink)
