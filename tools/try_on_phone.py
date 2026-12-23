@@ -468,6 +468,7 @@ if len(sys.argv) > 3:
         if find("Download and install", 12):
             break
         print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
+        print(sh("logcat -d -s Naal:W | tail -8; ping -c 1 -W 3 github.com 2>&1 | tail -2; ping -c 1 -W 3 8.8.8.8 | tail -2; date; ip route"), flush=True)
         time.sleep(20)
         tap("Check again", 2)
     if tap("Download and install", 30):
