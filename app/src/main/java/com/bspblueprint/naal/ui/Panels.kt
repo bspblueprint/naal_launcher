@@ -55,6 +55,7 @@ import com.bspblueprint.naal.calendar.Words
 import com.bspblueprint.naal.calendar.ap
 import com.bspblueprint.naal.calendar.hm
 import com.bspblueprint.naal.saver.SaverActivity
+import com.bspblueprint.naal.talk.Voice
 import com.bspblueprint.naal.update.Release
 import com.bspblueprint.naal.update.UpdateState
 import com.bspblueprint.naal.update.Updater
@@ -94,7 +95,7 @@ fun isHomeApp(context: Context): Boolean =
     context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
 
 @Composable
-fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime, onWater: () -> Unit, onClose: () -> Unit) = Panel(look, "அமைப்புகள்", "Settings", onClose) {
+fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now: LocalDateTime, onWater: () -> Unit, onClose: () -> Unit) = Panel(look, "அமைப்புகள்", "Settings", onClose) {
     val context = LocalContext.current
     val title = css(look.wordTitle)
     val ink = css(look.wordText)
@@ -142,8 +143,9 @@ fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime
         Toggle("Speak aloud", "When you tap him, he always answers aloud. By himself he stays quiet on silent and vibrate.", store.aloud, look) { store.aloud = it }
         Txt("Tap him and ask the time, the date, Nalla neram, Rahu kalam, the next Amavasai, a festival like Thai Pusam, or a Thirukkural. The microphone is used only after you tap him.\n\n" +
             if (store.talk == "ta") "Tamil is understood inside Naal, without the internet." else "English uses the phone’s own speech-to-text. Tamil is understood inside Naal, without the internet.", 14.5f, ink)
-        Pill("Phone’s voices", css(look.button), ink) { runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
+
+    VoicesCard(store, voice, look)
 
     Card(look) {
         Txt("Home screen", 18f, title, weight = FontWeight.W700, family = Baloo)
