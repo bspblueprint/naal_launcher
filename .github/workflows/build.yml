@@ -97,7 +97,12 @@ jobs:
           v="1.0.${{ github.run_number }}"
           note="Tap **Naal-$v.apk** below to download it, then open it to install."
           [ "${{ steps.key.outputs.kind }}" = fixed ] || note="$note This build has a throwaway key: a later version will need this one to be uninstalled first."
-          gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Naal $v" --notes "$note"
+          if ! gh release create "v$v" out/*.apk --target "$GITHUB_SHA" --title "Naal $v" --notes "$note"; then
+            # after two merges in a row GitHub may refuse a release of the first; the build of the second has everything
+            now=$(git ls-remote origin refs/heads/main | cut -f1)
+            [ -n "$now" ] && [ "$now" != "$GITHUB_SHA" ] || exit 1
+            echo "::notice title=Not released::A newer merge is being built, and its release has these changes too."
+          fi
 
       # the same app with an old version number, to try "App updates" with; last, so that it never holds up a release
       - name: Build an old version
@@ -153,7 +158,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb install -r listen/app.apk; adb install -r listen/test.apk
           adb shell am instrument -w com.bspblueprint.naal.test/androidx.test.runner.AndroidJUnitRunner | tee listen.log
-          adb logcat -d -s Listening Naal | tail -90
+          adb logcat -d -s Listening Naal | tail -150
           adb uninstall com.bspblueprint.naal.test; adb uninstall com.bspblueprint.naal
           grep -q "^OK" listen.log
       - name: Try Naal
