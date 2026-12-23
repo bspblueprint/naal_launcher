@@ -638,6 +638,16 @@ if len(sys.argv) > 3:
             time.sleep(1)
         problems.append("Android never wanted to ask")
 
+    def card():
+        """Opens the settings with the update from the home screen. Right after the start the phone can be too busy to take a tap."""
+        for _ in range(3):
+            tap("Update", 20)
+            if find("Install now", 6):
+                return True
+            print("     the tap did nothing:", [t for t, x, y in texts()][:12], flush=True)
+            shot("60-no-card")
+        return False
+
     def asks(when):
         if find(ASK, 20):
             print("ok   Android asks", when, flush=True)
@@ -651,7 +661,8 @@ if len(sys.argv) > 3:
     cache = f"/data/data/{PKG}/cache"
     sh(f"mkdir -p {cache}; cp /data/local/tmp/new.apk {cache}/Naal-{NAME}.apk; chown $(stat -c %u:%g /data/data/{PKG}) {cache} {cache}/Naal-{NAME}.apk; restorecon -R {cache}")
     home()
-    if tap("Update", 20) and want("Install now", 10):
+    time.sleep(6)
+    if card():
         shot("60-downloaded")
         before = len(wanted())
         tap("Install now")
@@ -666,7 +677,7 @@ if len(sys.argv) > 3:
         time.sleep(4)
         if find(ASK, 0):
             problems.append("the question keeps coming back")
-        if tap("Update", 10) and tap("Install now", 10):
+        if card() and tap("Install now", 5):
             asks("again after it was left")
         if button("cancel") and want("Not installed. You can try again any time.", 15):
             shot("62-not-installed")
