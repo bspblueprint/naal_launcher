@@ -347,6 +347,127 @@ shot("57-no-apps-yet")
 home()
 time.sleep(2)
 
+print("--- widgets")
+
+
+def tiles():
+    """The widgets on the pages, as kept: page, spot, number, spots across and down."""
+    return [tuple(map(int, t)) for t in re.findall(r"(\d+) (\d+) #(\d+)/(\d)x(\d)", sh(f"cat /data/data/{PKG}/shared_prefs/*.xml"))]
+
+
+def hosted():
+    x = sh("dumpsys appwidget").split("\nWidgets:")[-1]
+    return x.count(f"{PKG}")
+
+
+def hold(x, y, path=(), picture=None):
+    finger("DOWN", x, y)
+    time.sleep(1.2)
+    for px, py in path:
+        for k in (.3, .7, 1):
+            finger("MOVE", x + (px - x) * k, y + (py - y) * k)
+        x, y = px, py
+        time.sleep(.6)
+    if picture:
+        shot(picture)
+    finger("UP", x, y)
+    time.sleep(1.5)
+
+
+def middle(t):
+    """The middle of a widget on the screen, from its spot. The pages are 4 spots across, from below the clock to above the tab."""
+    b = re.search(r'content-desc="[^"]* widget"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("uiautomator dump /sdcard/ui.xml >/dev/null; cat /sdcard/ui.xml"))
+    return tuple(map(int, b.groups())) if b else None
+
+
+home()
+time.sleep(2)
+sh("input swipe 900 1200 200 1200 200")
+time.sleep(1.5)
+if tap("Add a widget"):
+    time.sleep(3)
+    shot("70-widgets")
+    exact = lambda name: next(((x, y) for t, x, y in texts() if t == name), None)
+    if not exact("Clock"):
+        sh("input swipe 540 1700 540 900 400")
+        time.sleep(1)
+    if at := exact("Clock"):
+        sh(f"input tap {at[0]} {at[1]}")
+        time.sleep(2)
+        shot("71-clock-widgets")
+        tap("igital", 5)
+        time.sleep(2)
+        shot("72-android-asks")
+        for name in ("Create", "CREATE", "Allow", "ALLOW"):
+            if at := exact(name):
+                sh(f"input tap {at[0]} {at[1]}")
+                break
+        time.sleep(3)
+        now = tiles()
+        print("on the page:", now, "| shown by Android:", hosted(), "|", page(), flush=True)
+        shot("73-widget")
+        if len(now) != 1 or not page().startswith("Apps page"):
+            problems.append("widget not added")
+        elif box := middle(now[0]):
+            cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+            hold(cx, cy)
+            if tap("Change size", 5):
+                time.sleep(1)
+                shot("74-change-size")
+                w = (box[3] - box[1]) // now[0][4]
+                sh(f"input swipe {cx} {box[3] - 45} {cx} {box[3] - 45 + w} 700")
+                time.sleep(1.5)
+                grown = tiles()
+                print("pulled down by one:", now, "->", grown, flush=True)
+                if [t[4] for t in grown] != [now[0][4] + 1]:
+                    problems.append("widget size")
+                shot("75-taller")
+                sh("input keyevent KEYCODE_BACK")
+                time.sleep(1)
+            was = tiles()
+            box = middle(was[0]) or box
+            cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+            hold(cx, cy, [(cx, cy + 420)], "76-carrying-a-widget")
+            moved = tiles()
+            print("carried down:", was, "->", moved, flush=True)
+            if not moved or moved[0][1] <= was[0][1]:
+                problems.append("widget not moved")
+            # it is there after the app was closed, and the pages and the drawer still work over it
+            sh(f"am force-stop {PKG}")
+            home()
+            time.sleep(5)
+            sh("input swipe 900 1200 200 1200 200")
+            time.sleep(2)
+            shot("77-widget-after-restart")
+            if tiles() != moved or not (box := middle(moved[0])):
+                problems.append("widget not kept")
+            else:
+                cx, cy = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+                sh(f"input swipe {cx} {cy} {cx + 500} {cy} 200")
+                time.sleep(1.5)
+                if page() != "Home page":
+                    problems.append("swipe over a widget")
+                sh("input swipe 900 1200 200 1200 200")
+                time.sleep(1.5)
+                sh(f"input swipe {cx} {cy} {cx} {cy - 900} 250")
+                time.sleep(1.5)
+                want("Search apps")
+                sh("input keyevent KEYCODE_BACK")
+                time.sleep(1.5)
+                hold(cx, cy)
+                if tap("Remove widget", 5):
+                    time.sleep(1.5)
+                    print("after removing it:", tiles(), hosted(), page(), flush=True)
+                    if tiles():
+                        problems.append("widget not removed")
+                    want("Add a widget", 5)
+        else:
+            problems.append("the widget doesn't show")
+    else:
+        problems.append("no clock widgets")
+home()
+time.sleep(2)
+
 print("--- the voices")
 if settings("Phone’s voices"):
     find("Akka", 60)  # it listens to each voice once

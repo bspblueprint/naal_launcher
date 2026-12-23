@@ -105,7 +105,7 @@ fun isHomeApp(context: Context): Boolean =
     context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
 
 @Composable
-fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now: LocalDateTime, onWater: () -> Unit, onClose: () -> Unit) = Panel(look, "அமைப்புகள்", "Settings", onClose) {
+fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now: LocalDateTime, onWater: () -> Unit, onWidget: () -> Unit, onClose: () -> Unit) = Panel(look, "அமைப்புகள்", "Settings", onClose) {
     val context = LocalContext.current
     val title = css(look.wordTitle)
     val ink = css(look.wordText)
@@ -163,6 +163,7 @@ fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now:
         Choices(listOf(false to "Tamil month", true to "Black"), store.black, look) { store.black = it }
         Txt("App names", 15f, ink)
         Choices(listOf("ta" to "தமிழ்", "both" to "Both", "en" to "English"), store.names, look) { store.names = it }
+        Pill("Add a widget", css(look.tab), css(look.tabText), onClick = onWidget)
         Txt("Hold an app and take it to the edge of the screen to put it on another page or a new one. Then swipe left or right between the pages.", 14.5f, ink)
         Toggle("Word of the day", "Guess a Tamil word under the date", store.wordOfDay, look) { store.wordOfDay = it }
     }

@@ -1,5 +1,6 @@
 package com.bspblueprint.naal.ui
 
+import android.appwidget.AppWidgetProviderInfo
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -17,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,11 +38,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,12 +90,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.naal.Store
 import com.bspblueprint.naal.apps.App
 import com.bspblueprint.naal.apps.Apps
 import com.bspblueprint.naal.apps.Place
+import com.bspblueprint.naal.apps.Tile
+import com.bspblueprint.naal.apps.Widgets
 import com.bspblueprint.naal.calendar.CalendarData
 import com.bspblueprint.naal.calendar.Kolam
 import com.bspblueprint.naal.calendar.TamilCalendar
@@ -103,11 +112,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-enum class Panel { NONE, WORDS, SETTINGS }
+enum class Panel { NONE, WORDS, SETTINGS, WIDGETS }
 
 /** The pages from left to right: the month, the street with the clock and the sheet, and after it the pages of apps. */
 private const val MONTH = 0
@@ -118,7 +128,7 @@ private enum class Drag { NONE, DRAWER, TEAR }
 /** The whole home screen: clock, tear-off calendar, the street, the apps, and the panels that slide over them. */
 @Composable
 fun Home(
-    store: Store, apps: Apps, updater: Updater, stage: Stage, frames: Frames, painter: ScenePainter, now: LocalDateTime, resumed: Boolean,
+    store: Store, apps: Apps, widgets: Widgets, updater: Updater, stage: Stage, frames: Frames, painter: ScenePainter, now: LocalDateTime, resumed: Boolean,
     homePressed: Flow<Unit>, onSay: (String) -> Unit, onBoy: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -147,14 +157,15 @@ fun Home(
     val monthReady by produceState(false) { delay(4000); value = true }
 
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
-    fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
+    fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; hands.sizing = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
 
     LaunchedEffect(Unit) { homePressed.collect { closeAll() } }
+    LaunchedEffect(pager.settledPage) { hands.sizing = null }
     val showing = resumed && panel == Panel.NONE && drawer.value < .02f && pager.settledPage == STREET
     LaunchedEffect(showing) { if (showing) stage.shown() else stage.hidden() }
     LaunchedEffect(now) { if (showing) stage.minute() }
     // Back never leaves the home screen
-    BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } else ahead = 0 }
+    BackHandler { if (hands.sizing != null) hands.sizing = null else if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } else ahead = 0 }
 
     val scroll = remember {
         object : NestedScrollConnection {
@@ -184,17 +195,21 @@ fun Home(
         store.desk = store.desk.add(app.key, spots.slots, spots.cells)
         (store.desk.find(app.key) as? Place.Cell)?.let { tell("Added to page ${it.page + 2}") }
     }
+    widgets.placed = { page ->
+        if (page == null) tell("This widget couldn’t be added.") else scope.launch { pager.animateScrollToPage(page + APPS) }
+    }
     fun drop(c: Carry) {
-        val to = spots.at(c.at, pager.currentPage) ?: return
+        val to = spots.at(c, pager.currentPage) ?: return
         if (to == Place.Drawer && c.from == Place.Drawer) return
-        val next = store.desk.move(c.app.key, to, spots.slots, spots.cells)
-        if (next == null) { tell("There is no room here. Take it to the edge of the screen for another page."); return }
+        if (to == Place.Drawer) Tile.of(c.key)?.let { widgets.remove(it); return }
+        val next = store.desk.move(c.key, to, spots.slots, spots.cells)
+        if (next == null) { tell(if (to is Place.Dock) "Widgets go on the pages to the right." else "There is no room here. Take it to the edge of the screen for another page."); return }
         store.desk = next
         // a page before this one may have gone away
-        (next.find(c.app.key) as? Place.Cell)?.let { if (it.page + APPS != pager.currentPage) scope.launch { pager.scrollToPage(it.page + APPS) } }
+        (next.find(c.key) as? Place.Cell)?.let { if (it.page + APPS != pager.currentPage) scope.launch { pager.scrollToPage(it.page + APPS) } }
     }
     // the spot under the finger; it changes far less often than the finger moves
-    val target by remember { derivedStateOf { hands.carry?.takeIf { it.moved }?.let { spots.at(it.at, pager.currentPage) } } }
+    val target by remember { derivedStateOf { hands.carry?.takeIf { it.moved }?.let { spots.at(it, pager.currentPage) } } }
     val edge by remember {
         derivedStateOf {
             val c = hands.carry
@@ -228,7 +243,7 @@ fun Home(
                         held.at = c.position
                         if (!held.moved && (c.position - held.start).getDistance() > viewConfiguration.touchSlop) { held.moved = true; if (drawer.value > 0f) slide(0f); if (pager.currentPage < STREET) scope.launch { pager.scrollToPage(STREET) } }
                         e.changes.forEach { it.consume() }
-                        if (!hands.down) { if (held.moved) drop(held) else hands.menu = held.app.key to held.from; hands.carry = null }
+                        if (!hands.down) { if (held.moved) drop(held) else hands.menu = held.key to held.from; hands.carry = null }
                     }
                 }
             }
@@ -240,7 +255,8 @@ fun Home(
                     val first: PointerInputChange = awaitTouchSlopOrCancellation(down.id) { c, over ->
                         kind = when {
                             abs(over.y) < abs(over.x) -> Drag.NONE
-                            over.y < 0 -> Drag.DRAWER
+                            // a list in a widget moves up and down by itself
+                            over.y < 0 -> if (pager.currentPage >= APPS && widgets.scrolls(down.position.x, down.position.y)) Drag.NONE else Drag.DRAWER
                             pager.currentPage == STREET && sheetArea.contains(down.position) -> Drag.TEAR
                             else -> Drag.NONE
                         }
@@ -303,7 +319,7 @@ fun Home(
                         spots.slots = if (short) 4 else 8
                         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
                             if (page == MONTH) MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS) { scope.launch { pager.animateScrollToPage(STREET) } }
-                            else if (page >= APPS) AppPage(page - APPS, desk.pages.getOrElse(page - APPS) { emptyMap() }, look, date, apps, store, hands, spots, target) { slide(1f) }
+                            else if (page >= APPS) AppPage(page - APPS, desk.pages.getOrElse(page - APPS) { emptyMap() }, look, date, apps, widgets, store, hands, spots, target, { panel = Panel.WIDGETS }) { slide(1f) }
                             else Column(Modifier.fillMaxSize()) {
                                 val card = if (short) 148 else 156
                                 Box(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 10.dp).height((card + if (store.wordOfDay) 128 else 0).dp).onGloballyPositioned { sheetArea = it.boundsInRoot() }) {
@@ -340,13 +356,19 @@ fun Home(
             if (panel != Panel.NONE) last = panel
             when (last) {
                 Panel.WORDS -> WordsPanel(store, look) { panel = Panel.NONE }
-                else -> SettingsPanel(store, updater, stage.voice, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
+                Panel.WIDGETS -> WidgetsPanel(look, widgets, { spots.span(it, widgets) }, { info, (w, h) ->
+                    panel = Panel.NONE
+                    slide(0f)
+                    widgets.add(info, w, h, (pager.currentPage - APPS).coerceAtLeast(0), spots.cells)
+                }) { panel = Panel.NONE }
+                else -> SettingsPanel(store, updater, stage.voice, look, now, { stage.next = Stage.Next.WATER; closeAll() }, { panel = Panel.WIDGETS }) { panel = Panel.NONE }
             }
         }
         }
         hands.carry?.takeIf { it.moved }?.let { c ->
-            val icon by produceState<ImageBitmap?>(null, c.app.key) { value = apps.icon(c.app) }
-            icon?.let { Image(it, null, Modifier.size(60.dp).graphicsLayer { translationX = c.at.x - size.width / 2; translationY = c.at.y - size.height * .7f; shadowElevation = 0f }) }
+            val icon by produceState<ImageBitmap?>(null, c.key) { value = c.app?.let { apps.icon(it) } ?: Tile.of(c.key)?.let { widgets.picture(it.id) } }
+            if (c.app == null) icon?.let { Image(it, null, Modifier.size((it.width / plain).dp, (it.height / plain).dp).graphicsLayer { translationX = c.at.x - size.width / 2; translationY = c.at.y - size.height / 2; alpha = .85f }) }
+            else icon?.let { Image(it, null, Modifier.size(60.dp).graphicsLayer { translationX = c.at.x - size.width / 2; translationY = c.at.y - size.height * .7f; shadowElevation = 0f }) }
         }
     }
 }
@@ -364,7 +386,23 @@ private class Spots {
     var rows = 1
     val grids = HashMap<Int, Rect>()
 
-    fun at(p: Offset, page: Int): Place? {
+    /** How many spots this widget asks for on these pages. */
+    fun span(info: AppWidgetProviderInfo, widgets: Widgets): Pair<Int, Int> {
+        val r = grids.values.firstOrNull() ?: Rect(0f, 0f, width, width * 1.5f)
+        return widgets.span(info, r.width / 4, r.height / (cells / 4), cells / 4)
+    }
+
+    /** A widget is held by its middle, and its place is that of its top left spot. */
+    fun at(c: Carry, page: Int): Place? {
+        val r = grids[page - APPS]?.takeIf { c.app == null } ?: return at(c.at, page)
+        if (c.at.y < top) return Place.Drawer
+        val rows = cells / 4
+        val x = ((c.at.x - r.left) / r.width * 4 - c.w / 2f).roundToInt().coerceIn(0, 4 - c.w)
+        val y = ((c.at.y - r.top) / r.height * rows - c.h / 2f).roundToInt().coerceIn(0, (rows - c.h).coerceAtLeast(0))
+        return Place.Cell(page - APPS, y * 4 + x)
+    }
+
+    private fun at(p: Offset, page: Int): Place? {
         fun cell(r: Rect, rows: Int) = ((p.y - r.top) / r.height * rows).toInt().coerceIn(0, rows - 1) * 4 + ((p.x - r.left) / r.width * 4).toInt().coerceIn(0, 3)
         if (p.y < top) return Place.Drawer
         if (page < APPS) return if (page == STREET && p.y in dock.top..dock.bottom) Place.Dock(cell(dock, rows)) else null
@@ -422,31 +460,40 @@ private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: 
     }
 }
 
-/** A page of apps after the street, on the month's color. Each app stays in the spot where it was put. */
+/** A page of apps and widgets after the street, on the month's color. Each stays in the spot where it was put. */
 @Composable
-private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?, onAll: () -> Unit) {
+private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, widgets: Widgets, store: Store, hands: Hands, spots: Spots, aim: Place?, onWidget: () -> Unit, onAll: () -> Unit) {
     val ink = css(look.panelText)
     Box(Modifier.fillMaxSize().background(css(look.panel)).clipToBounds()) {
         Ground(date, null, store.black)
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp, 10.dp, 10.dp, TAB + DOTS + 4.dp).onGloballyPositioned { spots.grids[page] = it.boundsInRoot() }) {
             val rows = (maxHeight / 92.dp).toInt().coerceIn(3, 6)
             LaunchedEffect(rows) { spots.cells = rows * 4; val d = store.desk; d.fit(rows * 4).let { if (it != d) store.desk = it } }
-            Column(Modifier.fillMaxSize()) {
-                for (row in 0 until rows) Row(Modifier.fillMaxWidth().weight(1f)) {
-                    for (i in row * 4 until row * 4 + 4) {
-                        val a = cells[i]?.let { apps.byKey[it] }
-                        val place = Place.Cell(page, i)
-                        Box(Modifier.weight(1f).fillMaxSize().aim(aim == place), Alignment.Center) {
-                            if (a != null) AppIcon(a, apps, store.names, ink, hands, place, true, {}, { store.desk = store.desk.without(a.key) })
-                        }
-                    }
+            val w = maxWidth / 4
+            val h = maxHeight / rows
+            fun spot(cell: Int, across: Int = 1, down: Int = 1) = Modifier.offset(w * (cell % 4), h * (cell / 4)).size(w * across, h * down)
+            var asked by remember { mutableStateOf<Offset?>(null) }
+            // holding a free spot offers what can go there
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { if (hands.carry == null) asked = it }) { hands.sizing = null } })
+            Box(Modifier.offset { asked?.let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } ?: IntOffset.Zero }) {
+                DropdownMenu(asked != null, { asked = null }) {
+                    DropdownMenuItem({ Txt("Add a widget", 16f, Color.Unspecified) }, { asked = null; onWidget() })
+                    DropdownMenuItem({ Txt("Open all apps", 16f, Color.Unspecified) }, { asked = null; onAll() })
                 }
+            }
+            (aim as? Place.Cell)?.takeIf { it.page == page }?.let { a -> hands.carry?.let { Box(spot(a.cell, it.w, it.h).aim(true)) } }
+            for ((cell, key) in cells) {
+                val place = Place.Cell(page, cell)
+                val tile = Tile.of(key)
+                if (tile != null) key(tile.id) { WidgetBox(tile, place, rows, w, h, look, widgets, store, hands, spot(cell, tile.w, tile.h)) }
+                else apps.byKey[key]?.let { a -> key(key) { Box(spot(cell), Alignment.Center) { AppIcon(a, apps, store.names, ink, hands, place, true, {}, { store.desk = store.desk.without(a.key) }) } } }
             }
             if (cells.isEmpty()) Column(Modifier.align(Alignment.Center).padding(horizontal = 24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 if (hands.carry?.moved == true) Txt("Let go here to put it on this page", 16f, ink, weight = FontWeight.W600, align = TextAlign.Center)
                 else {
                     Txt("Your apps go here. Open all apps, hold one, and drag it to where you want it.", 16f, ink, weight = FontWeight.W600, align = TextAlign.Center)
                     Pill("Open all apps", css(look.tab), css(look.tabText), onClick = onAll)
+                    Pill("Add a widget", css(look.tab), css(look.tabText), onClick = onWidget)
                 }
             }
         }

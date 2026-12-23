@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import com.bspblueprint.naal.apps.Apps
+import com.bspblueprint.naal.apps.Widgets
 import com.bspblueprint.naal.calendar.TamilCalendar
 import com.bspblueprint.naal.lock.LockPicture
 import com.bspblueprint.naal.saver.ChargeStart
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var apps: Apps
     private lateinit var voice: Voice
     private lateinit var frames: Frames
+    private lateinit var widgets: Widgets
     private lateinit var charge: ChargeStart
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
         val store = Store.of(this)
         apps = Apps(this, lifecycleScope, store)
         apps.start()
+        widgets = Widgets(this, store).also { it.tidy() }
         voice = Voice(this)
         val updater = Updater(this, lifecycleScope, store).also { Updater.current = it }
         frames = Frames(assets)
@@ -89,7 +92,7 @@ class MainActivity : ComponentActivity() {
             val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> stage.next = if (ok) Stage.Next.LISTEN else Stage.Next.CHOOSE }
             MaterialTheme(if (store.black) darkColorScheme() else lightColorScheme()) {
                 Home(
-                    store, apps, updater, stage, frames, painter, now, resumed, home,
+                    store, apps, widgets, updater, stage, frames, painter, now, resumed, home,
                     onSay = { word ->
                         lifecycleScope.launch { if (!voice.say(Who.AKKA, listOf(Line(word, true)))) Toast.makeText(this@MainActivity, "This phone has no Tamil voice yet. Add it in Settings, Phone’s voices.", Toast.LENGTH_LONG).show() }
                     },
@@ -102,6 +105,15 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() { super.onStart(); widgets.start() }
+    override fun onStop() { widgets.stop(); super.onStop() }
+
+    @Deprecated("widgets are set up this way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        widgets.answer(requestCode, resultCode == RESULT_OK)
     }
 
     override fun onResume() { super.onResume(); Updater.current?.resumed() }
@@ -123,6 +135,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         Updater.current = null
         apps.stop()
+        widgets.close()
         voice.close()
         super.onDestroy()
     }

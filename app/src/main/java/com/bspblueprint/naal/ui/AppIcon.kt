@@ -39,9 +39,10 @@ import androidx.compose.ui.unit.dp
 import com.bspblueprint.naal.apps.App
 import com.bspblueprint.naal.apps.Apps
 import com.bspblueprint.naal.apps.Place
+import com.bspblueprint.naal.apps.Tile
 
-/** One app held by the finger. Until it is [moved], letting go opens its menu. */
-class Carry(val app: App, val from: Place, val start: Offset) {
+/** One app or widget held by the finger; [app] is null for a widget, which covers [w] by [h] spots. Until it is [moved], letting go opens its menu. */
+class Carry(val key: String, val app: App?, val from: Place, val start: Offset, val w: Int = 1, val h: Int = 1) {
     var at by mutableStateOf(start)
     var moved by mutableStateOf(false)
 }
@@ -51,10 +52,13 @@ class Hands {
     var carry by mutableStateOf<Carry?>(null)
     /** The app and place whose menu is open. */
     var menu by mutableStateOf<Pair<String, Place>?>(null)
+    /** The widget whose size is being changed. */
+    var sizing by mutableStateOf<Int?>(null)
     var finger = Offset.Zero
     var down = false
 
-    fun hold(app: App, from: Place) { if (down) carry = Carry(app, from, finger) else menu = app.key to from }
+    fun hold(app: App, from: Place) { if (down) carry = Carry(app.key, app, from, finger) else menu = app.key to from }
+    fun hold(tile: Tile, from: Place) { if (down) carry = Carry(tile.key, null, from, finger, tile.w, tile.h) else menu = tile.key to from }
 }
 
 /** An app with its own icon. Tap to open it; hold it to move it, or let go for more. */
@@ -64,7 +68,7 @@ fun AppIcon(app: App, apps: Apps, names: String, ink: Color, hands: Hands, place
     val icon by produceState<ImageBitmap?>(null, app.key, apps.version) { value = apps.icon(app) }
     var bounds by remember { mutableStateOf(Bounds.Zero) }
     val menu = hands.menu == app.key to place
-    val away = hands.carry?.let { it.moved && it.app.key == app.key && it.from == place } == true
+    val away = hands.carry?.let { it.moved && it.key == app.key && it.from == place } == true
     val view = LocalView.current
     val touch = LocalHapticFeedback.current
     Box(modifier.alpha(if (away) .25f else 1f), Alignment.TopCenter) {
