@@ -606,12 +606,15 @@ if len(sys.argv) > 3:
             sh(f"input tap {p[0]} {p[1]}")
         return p
 
-    def wants():
+    def wanted():
+        return [l for l in sh("logcat -d -s Naal").split("\n") if "Android wants to ask" in l]
+
+    def wants(before):
         """Waits until Android is ready to ask, and tells whether Naal was in front then."""
         for _ in range(60):
-            l = [l for l in sh("logcat -d -s Naal").split("\n") if "Android wants to ask" in l]
-            if l:
-                sh("logcat -c")
+            l = wanted()
+            if len(l) > before:
+                print("    ", l[-1][19:], flush=True)
                 return "not in front" not in l[-1]
             time.sleep(1)
         problems.append("Android never wanted to ask")
@@ -627,13 +630,14 @@ if len(sys.argv) > 3:
     sh(f"am force-stop {PKG}; rm -f /data/data/{PKG}/cache/Naal-*")
     adb("push", sys.argv[1], "/data/local/tmp/new.apk")
     cache = f"/data/data/{PKG}/cache"
-    sh(f"mkdir -p {cache}; cp /data/local/tmp/new.apk {cache}/Naal-{NAME}.apk; chown $(stat -c %u:%g /data/data/{PKG}) {cache} {cache}/Naal-{NAME}.apk; restorecon -R {cache}; logcat -c")
+    sh(f"mkdir -p {cache}; cp /data/local/tmp/new.apk {cache}/Naal-{NAME}.apk; chown $(stat -c %u:%g /data/data/{PKG}) {cache} {cache}/Naal-{NAME}.apk; restorecon -R {cache}")
     home()
     if tap("Update", 20) and want("Install now", 10):
         shot("60-downloaded")
+        before = len(wanted())
         tap("Install now")
         sh("am start -a android.settings.SETTINGS")
-        if wants():
+        if wants(before):
             problems.append("Naal thought it was in front")
         time.sleep(2)
         home()
@@ -649,9 +653,11 @@ if len(sys.argv) > 3:
             shot("62-not-installed")
         else:
             problems.append("no word after Cancel")
-        tap("Try again")
+        before = len(wanted())
+        button("try again")
         sh("input keyevent KEYCODE_SLEEP")
-        wants()
+        if wants(before):
+            problems.append("Naal thought it was in front with the screen off")
         time.sleep(2)
         sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
         asks("once the screen is on again")
