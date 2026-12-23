@@ -632,7 +632,11 @@ class Stage(
         if (!voiceDone.await()) {
             bubble = bubble?.copy(note = whyQuiet(r.say.any { it.tamil }))
             delay((3000L + r.body.length * 55L).coerceAtMost(18_000))
-        } else delay(700)
+        } else {
+            // a list that he only mentions stays up long enough to read
+            val unsaid = r.body.length - r.say.sumOf { it.text.length }
+            delay(if (unsaid > 60) (unsaid * 55L).coerceAtMost(15_000) else 700)
+        }
     }
 
     /** He keeps quiet by himself on silent and vibrate, but someone who has [asked] gets an answer they can hear. */
