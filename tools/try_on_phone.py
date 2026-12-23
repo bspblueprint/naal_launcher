@@ -255,6 +255,34 @@ if settings("Phone’s voices"):
     home()
     time.sleep(2)
 
+print("--- listening in Tamil")
+if settings("Talk to him in"):
+    seen = texts()
+    row = next((y for t, x, y in seen if t == "Talk to him in"), 0)
+    chip = next(((x, y) for t, x, y in seen if t == "தமிழ்" and y > row), None)
+    if row and chip:
+        sh(f"input tap {chip[0]} {chip[1]}")
+        time.sleep(1)
+        home()
+        time.sleep(2)
+        if tap("Talk to him"):
+            want("கேட்கிறேன்")
+            time.sleep(2)
+            shot("51-listening-in-tamil")
+            time.sleep(14)
+            said = [l.split("Naal")[-1] for l in sh("logcat -d -s Naal").split("\n") if "Tamil model" in l]
+            print("\n".join(said), flush=True)
+            if not any("is ready after" in l for l in said):
+                problems.append("the Tamil model did not load")
+    if settings("Talk to him in"):
+        seen = texts()
+        row = next((y for t, x, y in seen if t == "Talk to him in"), 0)
+        chip = next(((x, y) for t, x, y in seen if t == "English" and y > row), None)
+        if chip:
+            sh(f"input tap {chip[0]} {chip[1]}")
+    home()
+    time.sleep(2)
+
 print("--- not now")
 sh("input keyevent KEYCODE_POWER; sleep 1")
 clock("2026-12-22", 9, 30)
@@ -486,6 +514,7 @@ if len(sys.argv) > 3:
         if find("Download and install", 12):
             break
         print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
+        print(sh("logcat -d -s Naal:W | tail -8; ping -c 1 -W 3 github.com 2>&1 | tail -2; ping -c 1 -W 3 8.8.8.8 | tail -2; date; ip route"), flush=True)
         time.sleep(20)
         tap("Check again", 2)
     if tap("Download and install", 30):

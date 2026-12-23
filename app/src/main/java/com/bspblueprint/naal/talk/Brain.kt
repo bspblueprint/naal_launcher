@@ -27,7 +27,18 @@ class Brain(private val kurals: () -> Kurals) {
     private val english: Locale = Locale.forLanguageTag("en-IN")
     private val ta = Locale.forLanguageTag("ta-IN")
 
+    private val near by lazy { Near(feasts.map { it.ta }) }
+
+    /** Answers what was heard. Tamil is first set right against the questions he knows, since words that sound alike get mixed up. */
     fun answer(heard: String, now: LocalDateTime, tamil: Boolean): Reply {
+        if (heard.none { it in '\u0B80'..'\u0BFF' }) return find(heard, now, tamil)
+        val (question, like) = near.best(heard)
+        if (like >= Near.SURE) return find(question, now, tamil)
+        val r = find(heard, now, tamil)
+        return if (r.understood || like < Near.LIKELY) r else find(question, now, tamil)
+    }
+
+    private fun find(heard: String, now: LocalDateTime, tamil: Boolean): Reply {
         val q = heard.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
         val today = now.toLocalDate()
         fun has(vararg bits: String) = bits.any { it in q }
