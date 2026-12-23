@@ -55,7 +55,7 @@ private val dayOfWeek = DateTimeFormatter.ofPattern("EEEE", english)
 @Composable
 fun Sheet(date: LocalDate, store: Store, cardHeight: Int, torn: Boolean, onSay: (String) -> Unit, modifier: Modifier = Modifier) {
     val tamil = remember(date) { TamilCalendar.tamil(date) }
-    val look = Looks[tamil.month]
+    val look = lookOf(tamil.month, store.black)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // a fresh card each time, since Android 11 can keep the old ragged outline
         key(torn) { DateCard(date, look, cardHeight, torn) }

@@ -23,6 +23,12 @@ data class Look(
     val rings: Boolean,
 )
 
+/** True black, which an AMOLED screen shows by switching the light off. The street keeps its colors. */
+val BlackLook = Look("#000000", "#ffffff", "linear-gradient(#121212,#050505)", "#e9e6df", "#ffd36e", "none", "#ffd36e", "#121212", "#e9e6df", "#ffd36e", "#242424", "linear-gradient(#242424,#121212)", "#ffe2a0", "#000000", "#ffffff", "#4a3708", "#ffd97a", "", false)
+
+/** The colors for a month: its own, or black when the black theme is on. */
+fun lookOf(month: Int, black: Boolean): Look = if (black) BlackLook else Looks[month]
+
 val Looks = listOf(
     // Chithirai
     Look("linear-gradient(#fdf4dc,#f6dfa8)", "#6b1a14", "linear-gradient(#fffaf0,#fdf0d6)", "#4a2416", "#8f1d1a", "linear-gradient(145deg,#fbdc8a,#e3a232)", "#b3231c", "#fff9ec", "#4a2416", "#8f1d1a", "#fdf0d2", "linear-gradient(#fbe6ae,#ecb95a)", "#8a2a14", "#f3dcab", "#5a2212", "#8f1d1a", "#ffe2a0", "linear-gradient(#d2392c,#9c1c18)", true),

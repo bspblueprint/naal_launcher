@@ -25,8 +25,14 @@ class Store(context: Context) {
     private fun number(key: String, d: Int) = Saved(prefs.getInt(key, d)) { putInt(key, it) }
     private fun text(key: String, d: String) = Saved(prefs.getString(key, d) ?: d) { putString(key, it) }
 
+    /** Look for a newer Naal once a day. */
+    var updateCheck by flag("updateCheck", true)
+    var updateCheckedAt by Saved(prefs.getLong("updateCheckedAt", 0L)) { putLong("updateCheckedAt", it) }
+
     /** App names: "ta", "both" or "en". */
     var names by text("names", "both")
+    /** The black theme, in place of the colors of the Tamil month. */
+    var black by flag("black", false)
     var wordOfDay by flag("word", false)
 
     /** The language he listens and answers in: "en" or "ta". */

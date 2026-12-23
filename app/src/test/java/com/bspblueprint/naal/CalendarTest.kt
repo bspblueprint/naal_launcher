@@ -5,6 +5,7 @@ import com.bspblueprint.naal.calendar.Kolam
 import com.bspblueprint.naal.calendar.Moon
 import com.bspblueprint.naal.calendar.Mood
 import com.bspblueprint.naal.calendar.TamilCalendar
+import com.bspblueprint.naal.calendar.TamilDate
 import com.bspblueprint.naal.calendar.Words
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,5 +76,13 @@ class CalendarTest {
             val w = Words.indexFor(date)
             assertTrue(Words.choices(w, TamilCalendar.tamil(date).day).let { it.toSet().size == 3 && Words.all[w].meaning in it })
         }
+    }
+
+    @Test fun `a Tamil month runs from its first day to the day before the next`() {
+        val start = TamilCalendar.monthStart(LocalDate.of(2026, 12, 23))
+        assertEquals(LocalDate.of(2026, 12, 16), start)
+        val next = start.plusDays(TamilCalendar.monthLength(start).toLong())
+        assertEquals(LocalDate.of(2027, 1, 15), next)
+        assertEquals(TamilDate(9, 1), TamilCalendar.tamil(next))
     }
 }
