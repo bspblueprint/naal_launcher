@@ -3,6 +3,7 @@
 An Android home screen built around the Tamil daily tear-off calendar.
 
 - **Calendar:** the Tamil and English date, thithi, star, festivals, Pournami, Amavasai and muhurtham days, with Rahu kalam, Yamagandam and Nalla neram. Pull the sheet down to tear it and see the next day.
+- **Pages:** swipe right for the Tamil month calendar, and left for your own pages of apps.
 - **Street:** a Tamil street that shows the hour by itself, changes with the Tamil month, and has its own scenes for 17 festivals.
 - **People:** a boy who lives in the street. He does something small when the home screen opens and every hour or so, reminds you to drink water, and answers when you tap him. Akka comes to tell the time, and thatha comes to say a Thirukkural.
 - **Apps:** your own apps with their original icons, a search, and Tamil names for everyday apps. Hold an app to add it to the home screen, remove it, or uninstall it.

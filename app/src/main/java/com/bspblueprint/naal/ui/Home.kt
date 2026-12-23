@@ -77,7 +77,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,7 +107,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-enum class Panel { NONE, WORDS, MONTH, SETTINGS }
+enum class Panel { NONE, WORDS, SETTINGS }
+
+/** The pages from left to right: the month, the street with the clock and the sheet, and after it the pages of apps. */
+private const val MONTH = 0
+private const val STREET = 1
+private const val APPS = 2
 private enum class Drag { NONE, DRAWER, TEAR }
 
 /** The whole home screen: clock, tear-off calendar, the street, the apps, and the panels that slide over them. */
@@ -131,21 +138,23 @@ fun Home(
     var sheetArea by remember { mutableStateOf(Rect.Zero) }
     var scene by remember { mutableStateOf<Scene?>(null) }
 
-    // the first page is the street; the others hold only apps, with an empty one at the end while an app is being carried
+    // there is always a page for apps, and an empty one more at the end while an app is being carried
     val hands = remember { Hands() }
     val desk = remember(store.home, store.pagesNow) { store.desk }
-    val pager = rememberPagerState { 1 + store.desk.pages.size + if (hands.carry?.moved == true) 1 else 0 }
+    val pager = rememberPagerState(STREET) { APPS + maxOf(1, store.desk.pages.size + if (hands.carry?.moved == true) 1 else 0) }
     val spots = remember { Spots() }
+    // the month is worked out once the street has settled, so that neither the start nor the first swipe is held up
+    val monthReady by produceState(false) { delay(4000); value = true }
 
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
-    fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; if (pager.currentPage != 0) scope.launch { pager.animateScrollToPage(0) } }
+    fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
 
     LaunchedEffect(Unit) { homePressed.collect { closeAll() } }
-    val showing = resumed && panel == Panel.NONE && drawer.value < .02f && pager.settledPage == 0
+    val showing = resumed && panel == Panel.NONE && drawer.value < .02f && pager.settledPage == STREET
     LaunchedEffect(showing) { if (showing) stage.shown() else stage.hidden() }
     LaunchedEffect(now) { if (showing) stage.minute() }
     // Back never leaves the home screen
-    BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else if (pager.currentPage != 0) scope.launch { pager.animateScrollToPage(0) } else ahead = 0 }
+    BackHandler { if (panel != Panel.NONE) panel = Panel.NONE else if (drawer.value > 0f) slide(0f) else if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } else ahead = 0 }
 
     val scroll = remember {
         object : NestedScrollConnection {
@@ -182,7 +191,7 @@ fun Home(
         if (next == null) { tell("There is no room here. Take it to the edge of the screen for another page."); return }
         store.desk = next
         // a page before this one may have gone away
-        (next.find(c.app.key) as? Place.Cell)?.let { if (it.page + 1 != pager.currentPage) scope.launch { pager.scrollToPage(it.page + 1) } }
+        (next.find(c.app.key) as? Place.Cell)?.let { if (it.page + APPS != pager.currentPage) scope.launch { pager.scrollToPage(it.page + APPS) } }
     }
     // the spot under the finger; it changes far less often than the finger moves
     val target by remember { derivedStateOf { hands.carry?.takeIf { it.moved }?.let { spots.at(it.at, pager.currentPage) } } }
@@ -197,7 +206,7 @@ fun Home(
         while (edge != 0) {
             delay(450)
             val to = pager.currentPage + edge
-            if (to !in 0 until pager.pageCount) break
+            if (to !in STREET until pager.pageCount) break
             touch.performHapticFeedback(HapticFeedbackType.LongPress)
             pager.animateScrollToPage(to)
             delay(450)
@@ -217,7 +226,7 @@ fun Home(
                         hands.down = e.changes.any { it.pressed }
                         val held = hands.carry ?: continue
                         held.at = c.position
-                        if (!held.moved && (c.position - held.start).getDistance() > viewConfiguration.touchSlop) { held.moved = true; if (drawer.value > 0f) slide(0f) }
+                        if (!held.moved && (c.position - held.start).getDistance() > viewConfiguration.touchSlop) { held.moved = true; if (drawer.value > 0f) slide(0f); if (pager.currentPage < STREET) scope.launch { pager.scrollToPage(STREET) } }
                         e.changes.forEach { it.consume() }
                         if (!hands.down) { if (held.moved) drop(held) else hands.menu = held.app.key to held.from; hands.carry = null }
                     }
@@ -226,13 +235,13 @@ fun Home(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (panel != Panel.NONE || drawer.value > .02f || fall.isRunning) return@awaitEachGesture
+                    if (panel != Panel.NONE || drawer.value > .02f || fall.isRunning || pager.currentPage == MONTH) return@awaitEachGesture
                     var kind = Drag.NONE
                     val first: PointerInputChange = awaitTouchSlopOrCancellation(down.id) { c, over ->
                         kind = when {
                             abs(over.y) < abs(over.x) -> Drag.NONE
                             over.y < 0 -> Drag.DRAWER
-                            pager.currentPage == 0 && sheetArea.contains(down.position) -> Drag.TEAR
+                            pager.currentPage == STREET && sheetArea.contains(down.position) -> Drag.TEAR
                             else -> Drag.NONE
                         }
                         if (kind != Drag.NONE) c.consume()
@@ -288,13 +297,13 @@ fun Home(
                             if (ahead > 0) Pill("இன்று", css(look.word), css(look.wordTitle)) { ahead = 0 }
                             if (updater.state is UpdateState.Found || updater.state is UpdateState.Asking) Pill("Update", css(look.tab), css(look.tabText)) { updater.first = true; panel = Panel.SETTINGS }
                             if (store.wordOfDay) Pill(if (store.learned.size == 1) "1 word" else "${store.learned.size} words", css(look.tab), css(look.tabText)) { panel = Panel.WORDS }
-                            Round("Tamil month calendar", { panel = Panel.MONTH }) { CalendarIcon(ink, Modifier.size(22.dp)) }
                         }
                     }
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         spots.slots = if (short) 4 else 8
                         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
-                            if (page > 0) AppPage(page - 1, desk.pages.getOrElse(page - 1) { emptyMap() }, look, date, apps, store, hands, spots, target)
+                            if (page == MONTH) MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS) { scope.launch { pager.animateScrollToPage(STREET) } }
+                            else if (page >= APPS) AppPage(page - APPS, desk.pages.getOrElse(page - APPS) { emptyMap() }, look, date, apps, store, hands, spots, target) { slide(1f) }
                             else Column(Modifier.fillMaxSize()) {
                                 val card = if (short) 148 else 156
                                 Box(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 10.dp).height((card + if (store.wordOfDay) 128 else 0).dp).onGloballyPositioned { sheetArea = it.boundsInRoot() }) {
@@ -315,7 +324,7 @@ fun Home(
                                 Dock(look, date, scene, apps, store, hands, spots, target)
                             }
                         }
-                        Foot(look, date, pager.currentPage, pager.pageCount, Modifier.align(Alignment.BottomCenter)) { slide(1f) }
+                        Foot(look, date, pager.currentPage, pager.pageCount, Modifier.align(Alignment.BottomCenter), { scope.launch { pager.animateScrollToPage(it) } }) { slide(1f) }
                     }
                 }
             }
@@ -331,7 +340,6 @@ fun Home(
             if (panel != Panel.NONE) last = panel
             when (last) {
                 Panel.WORDS -> WordsPanel(store, look) { panel = Panel.NONE }
-                Panel.MONTH -> MonthPanel(look, today, date) { panel = Panel.NONE }
                 else -> SettingsPanel(store, updater, stage.voice, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
             }
         }
@@ -359,13 +367,13 @@ private class Spots {
     fun at(p: Offset, page: Int): Place? {
         fun cell(r: Rect, rows: Int) = ((p.y - r.top) / r.height * rows).toInt().coerceIn(0, rows - 1) * 4 + ((p.x - r.left) / r.width * 4).toInt().coerceIn(0, 3)
         if (p.y < top) return Place.Drawer
-        if (page == 0) return if (p.y in dock.top..dock.bottom) Place.Dock(cell(dock, rows)) else null
-        val r = grids[page - 1] ?: return null
-        return if (p.y <= r.bottom) Place.Cell(page - 1, cell(r, cells / 4)) else null
+        if (page < APPS) return if (page == STREET && p.y in dock.top..dock.bottom) Place.Dock(cell(dock, rows)) else null
+        val r = grids[page - APPS] ?: return null
+        return if (p.y <= r.bottom) Place.Cell(page - APPS, cell(r, cells / 4)) else null
     }
 }
 
-/** How high the month's tab is, with the dots over it when there is more than one page. */
+/** How high the month's tab is, and the dots over it. */
 private val TAB = 44.dp
 private val DOTS = 13.dp
 
@@ -395,10 +403,9 @@ private fun Modifier.aim(on: Boolean) = if (on) background(Gold.copy(alpha = .28
 @Composable
 private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?) {
     val ink = css(look.panelText)
-    val many = store.pagesNow.isNotEmpty()
     Box(Modifier.fillMaxWidth().background(css(look.panel)).clipToBounds()) {
         Ground(date, scene, store.black)
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TAB + if (many) DOTS else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TAB + DOTS), horizontalAlignment = Alignment.CenterHorizontally) {
             val home = store.home.orEmpty().mapNotNull { apps.byKey[it] }.take(spots.slots)
             val rows = ((home.size + 3) / 4).coerceAtLeast(1)
             Column(Modifier.fillMaxWidth().padding(10.dp, 12.dp, 10.dp, 5.dp).onGloballyPositioned { spots.dock = it.boundsInRoot(); spots.rows = rows }, Arrangement.spacedBy(7.dp)) {
@@ -417,7 +424,7 @@ private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: 
 
 /** A page of apps after the street, on the month's color. Each app stays in the spot where it was put. */
 @Composable
-private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?) {
+private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?, onAll: () -> Unit) {
     val ink = css(look.panelText)
     Box(Modifier.fillMaxSize().background(css(look.panel)).clipToBounds()) {
         Ground(date, null, store.black)
@@ -435,20 +442,32 @@ private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalD
                     }
                 }
             }
-            if (cells.isEmpty() && hands.carry != null) Txt("Let go here to start a new page", 16f, ink, Modifier.align(Alignment.Center), FontWeight.W600)
+            if (cells.isEmpty()) Column(Modifier.align(Alignment.Center).padding(horizontal = 24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                if (hands.carry?.moved == true) Txt("Let go here to put it on this page", 16f, ink, weight = FontWeight.W600, align = TextAlign.Center)
+                else {
+                    Txt("Your apps go here. Open all apps, hold one, and drag it to where you want it.", 16f, ink, weight = FontWeight.W600, align = TextAlign.Center)
+                    Pill("Open all apps", css(look.tab), css(look.tabText), onClick = onAll)
+                }
+            }
         }
     }
 }
 
 /** The month's tab, which opens all apps, and a dot for each page. */
 @Composable
-private fun Foot(look: Look, date: LocalDate, page: Int, pages: Int, modifier: Modifier, onAll: () -> Unit) {
+private fun Foot(look: Look, date: LocalDate, page: Int, pages: Int, modifier: Modifier, onPage: (Int) -> Unit, onAll: () -> Unit) {
     val tamil = remember(date) { TamilCalendar.tamil(date) }
     val month = TamilCalendar.monthName(tamil.month)
     val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
     val ink = css(look.panelText)
     Column(modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (pages > 1) Row(Modifier.height(DOTS).semantics { contentDescription = "Page ${page + 1} of $pages" }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+        Row(
+            Modifier.height(DOTS).semantics {
+                contentDescription = when (page) { MONTH -> "Month page"; STREET -> "Home page"; else -> "Apps page ${page - APPS + 1} of ${pages - APPS}" }
+                // for people who can't swipe between the pages
+                customActions = listOf("Tamil month calendar" to MONTH, "Home page" to STREET, "Apps page" to APPS).filter { it.second != page }.map { (name, to) -> CustomAccessibilityAction(name) { onPage(to); true } }
+            }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+        ) {
             repeat(pages) { Box(Modifier.size(if (it == page) 8.dp else 6.dp).background(if (it == page) Gold else ink.copy(alpha = .5f), CircleShape)) }
         }
         Box(Modifier.height(TAB), Alignment.BottomCenter) {

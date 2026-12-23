@@ -153,15 +153,29 @@ sh("wm density reset; settings put system font_scale 1.0")
 time.sleep(4)
 
 print("--- the month")
-if tap("Tamil month calendar"):
+if find("Tamil month calendar", 0):
+    problems.append("the calendar button is still at the top")
+sh("input swipe 200 1200 900 1200 200")
+time.sleep(1.5)
+if want("Tamil month calendar") and want("Month page"):
     want("Days to remember")
     time.sleep(1)
     shot("40-month")
     tap("Next month")
     want("Thai Pongal")
     shot("41-next-month")
-    home()
-    time.sleep(1)
+    # a swipe over the days goes back to the street, and so does the back key
+    sh("input swipe 900 1100 200 1100 200")
+    time.sleep(1.5)
+    want("Home page")
+    sh("input swipe 200 1200 900 1200 200")
+    time.sleep(1.5)
+    want("Month page")
+    if find("Thai Pongal", 0):
+        problems.append("the calendar did not go back to this month")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(1.5)
+    want("Home page")
 
 
 def settings(text, swipes=8):
@@ -186,8 +200,9 @@ if settings("Tamil month"):
     home()
     time.sleep(2)
     shot("43-black-home")
-    if tap("Tamil month calendar"):
-        time.sleep(1)
+    sh("input swipe 200 1200 900 1200 200")
+    time.sleep(1.5)
+    if want("Tamil month calendar"):
         shot("44-black-month")
     home()
     time.sleep(1)
@@ -275,7 +290,7 @@ def carry(name, path, picture=None):
 
 
 def page():
-    return next((t for t, x, y in texts() if t.startswith("Page ")), "only one page")
+    return next((t for t, x, y in texts() if t.startswith(("Month page", "Home page", "Apps page"))), "no page")
 
 
 home()
@@ -285,12 +300,12 @@ print("under the street:", names, flush=True)
 mover = names[0] if names else "Phone"
 carry(mover, [(1072, 1200, 1.6), (400, 900, .5)], "52-carrying")
 print("after taking", mover, "over the edge:", page(), flush=True)
-if page() != "Page 2 of 2" or mover not in [t for t, x, y in texts()]:
+if page() != "Apps page 1 of 1" or mover not in [t for t, x, y in texts()]:
     problems.append("no new page")
 shot("53-second-page")
 sh("input swipe 200 1200 900 1200 200")
 time.sleep(1.5)
-if page() != "Page 1 of 2" or mover in [t for t, x, y in texts() if y > 1500]:
+if page() != "Home page" or mover in [t for t, x, y in texts() if y > 1500]:
     problems.append("swipe back to the first page")
 shot("54-first-page-with-dots")
 # the drawer still opens with a swipe up, on both pages, and a second app comes from it
@@ -303,7 +318,7 @@ extra = next((t for t, x, y in texts() if 700 < y < 1700 and t not in names and 
 if extra:
     carry(extra, [(800, 1300, .6)])
     print("from all apps:", extra, page(), flush=True)
-    if page() != "Page 2 of 2" or extra not in [t for t, x, y in texts()]:
+    if page() != "Apps page 1 of 1" or extra not in [t for t, x, y in texts()]:
         problems.append("an app from the drawer")
     shot("55-two-apps")
     # it is all there after the app was closed
@@ -322,9 +337,13 @@ if extra:
 # taken back to the street, its page goes away
 carry(mover, [(8, 1200, 1.6), (150, 1900, .5)])
 print("back under the street:", page(), [t for t, x, y in texts() if y > 1500], flush=True)
-if page() != "only one page" or mover not in [t for t, x, y in texts() if y > 1500]:
+if page() != "Home page" or mover not in [t for t, x, y in texts() if y > 1500]:
     problems.append("the way back")
 shot("57-back")
+sh("input swipe 900 1200 200 1200 200")
+time.sleep(1.5)
+want("Open all apps")
+shot("57-no-apps-yet")
 home()
 time.sleep(2)
 
@@ -592,7 +611,7 @@ if len(sys.argv) > 3:
             if "versionCode=1 " in now + " ":
                 problems.append("update not installed")
             home()
-            want("Tamil month calendar", 30)
+            want("Home page", 30)
             shot("51-updated")
         else:
             problems.append("no answer to the update")
@@ -662,7 +681,7 @@ if len(sys.argv) > 3:
         if NAME not in now:
             problems.append("update not installed")
         home()
-        want("Tamil month calendar", 30)
+        want("Home page", 30)
         time.sleep(3)
         left = sh(f"ls {cache} | grep Naal-").split()
         print("left over:", left, sh(f"dumpsys package installs 2>/dev/null | grep -c 'installerPackageName={PKG}'").strip(), flush=True)
