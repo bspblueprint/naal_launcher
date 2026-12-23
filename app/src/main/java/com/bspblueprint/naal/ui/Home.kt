@@ -179,7 +179,7 @@ fun Home(
                     // the lift can be further along than the last move, when the phone is busy
                     val end = currentEvent.changes.firstOrNull { it.id == first.id }?.position ?: down.position
                     val v = speed.calculateVelocity().y / density
-                    if (kind == Drag.DRAWER) slide(if (finished && (drawer.value > .22f || v < -400)) 1f else 0f)
+                    if (kind == Drag.DRAWER) slide(if (finished && ((down.position.y - end.y) / height > .22f || v < -400)) 1f else 0f)
                     else {
                         val go = finished && ((end.y - down.position.y) / density > 90 || v > 600)
                         scope.launch {
