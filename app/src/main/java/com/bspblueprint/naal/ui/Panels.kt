@@ -34,6 +34,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -197,20 +200,24 @@ private fun UpdateCard(store: Store, updater: Updater, look: Look) = Card(look) 
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { wanted?.let { if (updater.allowed()) updater.install(it) }; wanted = null }
     fun get(r: Release) { if (updater.allowed()) updater.install(r) else { wanted = r; runCatching { allow.launch(updater.allowIntent()) } } }
     Txt("App updates", 18f, css(look.wordTitle), weight = FontWeight.W700, family = Baloo)
-    when (val s = updater.state) {
-        UpdateState.Idle -> { Txt("You have Naal ${BuildConfig.VERSION_NAME}.", 15f, ink); Pill("Check now", css(look.tab), css(look.tabText)) { updater.check() } }
-        UpdateState.Checking -> Txt("Looking for a newer version…", 15f, ink)
-        UpdateState.Newest -> { Txt("Naal ${BuildConfig.VERSION_NAME} is the newest version.", 15f, ink); Pill("Check again", css(look.tab), css(look.tabText)) { updater.check() } }
-        is UpdateState.Found -> {
-            Txt("Naal ${s.release.name} is ready${if (s.release.size > 0) " (%.1f MB)".format(s.release.size / 1e6) else ""}. You have ${BuildConfig.VERSION_NAME}.", 15f, ink)
-            Pill("Download and install", css(look.tab), css(look.tabText)) { get(s.release) }
-        }
-        is UpdateState.Getting -> Txt("Downloading Naal ${s.release.name}: ${s.percent}%", 15f, ink)
-        is UpdateState.Asking -> Txt("Android will ask you to install Naal ${s.release.name}.", 15f, ink)
-        is UpdateState.Problem -> {
-            Txt(s.message, 15f, ink)
-            Pill(if (s.release != null) "Try again" else "Check again", css(look.tab), css(look.tabText)) { s.release?.let { get(it) } ?: updater.check() }
-            if (s.release != null) Pill("Open the download page", css(look.button), ink) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.REPO}/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    // never lower than it has been, or the settings would slide while it looks for a version
+    var tall by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth().heightIn(min = with(LocalDensity.current) { tall.toDp() }).onSizeChanged { tall = maxOf(tall, it.height) }, Arrangement.spacedBy(10.dp)) {
+        when (val s = updater.state) {
+            UpdateState.Idle -> { Txt("You have Naal ${BuildConfig.VERSION_NAME}.", 15f, ink); Pill("Check now", css(look.tab), css(look.tabText)) { updater.check() } }
+            UpdateState.Checking -> Txt("Looking for a newer version…", 15f, ink)
+            UpdateState.Newest -> { Txt("Naal ${BuildConfig.VERSION_NAME} is the newest version.", 15f, ink); Pill("Check again", css(look.tab), css(look.tabText)) { updater.check() } }
+            is UpdateState.Found -> {
+                Txt("Naal ${s.release.name} is ready${if (s.release.size > 0) " (%.1f MB)".format(s.release.size / 1e6) else ""}. You have ${BuildConfig.VERSION_NAME}.", 15f, ink)
+                Pill("Download and install", css(look.tab), css(look.tabText)) { get(s.release) }
+            }
+            is UpdateState.Getting -> Txt("Downloading Naal ${s.release.name}: ${s.percent}%", 15f, ink)
+            is UpdateState.Asking -> Txt("Android will ask you to install Naal ${s.release.name}.", 15f, ink)
+            is UpdateState.Problem -> {
+                Txt(s.message, 15f, ink)
+                Pill(if (s.release != null) "Try again" else "Check again", css(look.tab), css(look.tabText)) { s.release?.let { get(it) } ?: updater.check() }
+                if (s.release != null) Pill("Open the download page", css(look.button), ink) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.REPO}/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            }
         }
     }
     Toggle("Check once a day", "Only asks GitHub for the newest version number", store.updateCheck, look) { store.updateCheck = it }
