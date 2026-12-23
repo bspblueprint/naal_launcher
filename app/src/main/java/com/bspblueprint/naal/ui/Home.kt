@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -347,7 +348,8 @@ fun Home(
                     }
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         spots.slots = if (short) 4 else 8
-                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
+                        // a fifth of the way is enough to turn the page: on a busy phone the last part of a quick swipe may never be seen
+                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2, flingBehavior = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .2f)) { page ->
                             if (page == MONTH) Box(Modifier.fillMaxSize()) {
                                 MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS)
                                 Guest(stage, MONTH, FULL, store.black, onBoy)
