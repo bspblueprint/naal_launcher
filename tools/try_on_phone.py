@@ -22,7 +22,7 @@ def shot(name):
         print("JPEG", name, base64.b64encode(b.getvalue()).decode(), flush=True)
 def texts():
     for _ in range(3):
-        sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+        sh("uiautomator dump /sdcard/ui.xml")
         x = sh("cat /sdcard/ui.xml")
         if "<node" in x:
             break
@@ -237,6 +237,34 @@ if tap("Add a widget"):
         problems.append("no clock widgets")
 home()
 time.sleep(2)
+print("--- the boy on the other pages")
+want("Home page", 20)  # a slow phone may still be on its way back from the widgets
+time.sleep(1)
+played = lambda: [l.split("played ")[1].split(":")[0] for l in sh("logcat -d -s Naal | grep ' played '").split("\n") if " played " in l]
+for name, swipe, there in (("apps", "900 1200 200 1200", "Apps page"), ("street", "200 1200 900 1200", "Home page"), ("month", "200 1200 900 1200", "Month page"), ("street-again", "900 1100 200 1100", "Home page"), ("apps-again", "900 1200 200 1200", "Apps page")):
+    sh(f"input swipe {swipe} 200")
+    time.sleep(1.6)
+    shot(f"80-{name}-on-the-way")
+    time.sleep(4.5)
+    at = find("Talk to him", 5)
+    print("on the", name, "page he is at", at, flush=True)
+    shot(f"81-{name}")
+    if not at or not page().startswith(there):
+        problems.append("the boy on the " + name + " page")
+if at and tap("Talk to him"):
+    time.sleep(2)
+    shot("82-listening-there")
+    if tap("the time"):
+        time.sleep(5)
+        want("now.")
+        shot("83-akka-there")
+        time.sleep(9)
+    if not page().startswith("Apps page"):
+        problems.append("he did not stay on the page")
+full = re.findall(r'name="home">([^<]*)<', sh(f"cat /data/data/{PKG}/shared_prefs/naal.xml"))
+print("under the street:", len(full and full[0].split("&#10;")), flush=True)
+home()
+time.sleep(3)
 def back_home():
     home()
     time.sleep(2.5)
@@ -298,45 +326,38 @@ def changed(bit, seconds=60):
     problems.append("lock screen picture " + bit)
 
 print("--- probes")
-def mark(): sh("log -t Touch MARK")
 def look(what):
     print("==", what, flush=True)
-    print(sh("dumpsys window | grep -E 'mCurrentFocus'").strip()[:200], flush=True)
     t = sh("logcat -d -s Touch").split("MARK")[-1]
-    print(re.sub(r"(?m)^\S+ (\S+) +\d+ +\d+ D Touch *: ", r"\1 ", t)[-6000:], flush=True)
-def left(name):
-    mark()
-    sh("input swipe 900 1200 200 1200 200")
-    time.sleep(2)
-    shot("p-" + name)
-    look("swiped left, " + name)
-    print("page:", page(), flush=True)
-mark()
-home(); time.sleep(2); want("Home page", 20); time.sleep(1); look("home after the widgets")
-left("removed-1")
-home(); want("Home page", 20); time.sleep(1)
-left("again")
+    print(re.sub(r"(?m)^\S+ (\S+) +\d+ +\d+ D Touch *: ", r"\1 ", t)[-5000:], flush=True)
+print(re.sub(r"(?m)^\S+ (\S+) +\d+ +\d+ D Touch *: ", r"\1 ", sh("logcat -d -s Touch | grep -E 'fling|settled' | tail -40")), flush=True)
 def exact(n): return next(((x, y) for t, x, y in texts() if t == n), None)
-def add():
+bad = 0
+for n in range(6):
     home(); want("Home page", 20); time.sleep(2)
     for _ in range(4):
         if page().startswith("Apps"): break
         sh("input swipe 900 1200 200 1200 200"); time.sleep(2)
-    if not tiles():
-        tap("Add a widget"); time.sleep(3)
-        if not exact("Clock"):
-            sh("input swipe 540 1700 540 900 400"); time.sleep(1)
-        x, y = exact("Clock"); sh(f"input tap {x} {y}"); time.sleep(2)
-        tap("igital", 5); time.sleep(3)
-    print("tiles", tiles(), page(), flush=True)
-    return middle(tiles()[0])
-for n in (2, 3):
-    b = add(); cx, cy = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
-    mark(); hold(cx, cy); look("held"); mark(); tap("Remove widget", 5); time.sleep(1.5); print(tiles(), page()); want("Add a widget", 5); look("removed")
-    mark(); home(); time.sleep(2); want("Home page", 20); time.sleep(1); look("home")
-    left(f"removed-{n}")
-b = add(); mark(); hold(cx, cy); sh("input keyevent KEYCODE_BACK"); time.sleep(1); home(); time.sleep(2); want("Home page", 20); time.sleep(1); look("held, Back, home")
-left("held-only")
+    tap("Add a widget"); time.sleep(3)
+    if not exact("Clock"):
+        sh("input swipe 540 1700 540 900 400"); time.sleep(1)
+    at = exact("Clock")
+    if not at: print("no clock"); continue
+    sh(f"input tap {at[0]} {at[1]}"); time.sleep(2)
+    tap("igital", 5); time.sleep(2)
+    for name in ("Create", "CREATE", "Allow", "ALLOW"):
+        if at := exact(name): sh(f"input tap {at[0]} {at[1]}"); break
+    time.sleep(3)
+    if not tiles(): print("no widget", page(), flush=True); shot(f"p-{n}-none"); continue
+    b = middle(tiles()[0])
+    hold((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+    tap("Remove widget", 5); time.sleep(1.5)
+    home(); want("Home page", 20); time.sleep(1 if n % 2 else 3)
+    sh("log -t Touch MARK; input swipe 900 1200 200 1200 200"); time.sleep(2)
+    look(f"after removal {n}")
+    p = page(); print("page:", p, flush=True)
+    if not p.startswith("Apps"): bad += 1
+print("lost swipes:", bad, "of 6", flush=True)
 crash = []
 if crash:
     print("\n".join(crash[:80]))

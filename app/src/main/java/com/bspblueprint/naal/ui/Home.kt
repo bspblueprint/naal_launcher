@@ -34,7 +34,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -164,6 +167,23 @@ fun Home(
     // the month is worked out once the street has settled, so that neither the start nor the first swipe is held up
     val monthReady by produceState(false) { delay(4000); value = true }
 
+    val turn = PagerDefaults.flingBehavior(pager, snapPositionalThreshold = .3f)
+    val quick = with(LocalDensity.current) { 500.dp.toPx() }
+    /**
+     * On a busy phone the last part of a quick swipe arrives late, and the pager takes that for a finger that had stopped, and
+     * turns back. So the speed is then that of the whole swipe, from where the finger came down to where it was lifted.
+     */
+    val turning = remember(turn, quick) {
+        object : TargetedFlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float, onRemainingDistanceUpdated: (Float) -> Unit): Float {
+                val whole = hands.speed
+                val v = if (abs(initialVelocity) < quick && abs(whole) > quick) whole else initialVelocity
+                android.util.Log.d("Touch", "fling $initialVelocity whole $whole quick $quick at ${pager.currentPage}+${pager.currentPageOffsetFraction}")
+                return with(turn) { performFling(v, onRemainingDistanceUpdated) }.also { android.util.Log.d("Touch", "fling left $it at ${pager.currentPage}+${pager.currentPageOffsetFraction}") }
+            }
+        }
+    }
+
     fun slide(to: Float) = scope.launch { drawer.animateTo(to, tween(280, easing = FastOutSlowInEasing)) }
     fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; hands.sizing = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
 
@@ -269,8 +289,10 @@ fun Home(
                         val e = awaitPointerEvent(PointerEventPass.Initial)
                         val c = e.changes.firstOrNull() ?: continue
                         hands.finger = c.position
+                        if (c.pressed && !c.previousPressed) { hands.cameDown = c.position.x; hands.cameDownAt = c.uptimeMillis }
+                        hands.speed = (hands.cameDown - c.position.x) * 1000 / (c.uptimeMillis - hands.cameDownAt).coerceAtLeast(1)
                         hands.down = e.changes.any { it.pressed }
-                        android.util.Log.d("Touch", "root ${e.type} ${c.position.x.toInt()} down ${hands.down} carry ${hands.carry?.key} menu ${hands.menu} sizing ${hands.sizing} page ${pager.currentPage}+${pager.currentPageOffsetFraction} of ${pager.pageCount} can ${pager.canScrollForward} scroll ${pager.isScrollInProgress} drawer ${drawer.value} panel $panel")
+                        android.util.Log.d("Touch", "root ${e.type} ${c.position.x.toInt()} t ${c.uptimeMillis} late ${android.os.SystemClock.uptimeMillis() - c.uptimeMillis} hist ${c.historical.size} page ${pager.currentPage}+${pager.currentPageOffsetFraction} scroll ${pager.isScrollInProgress}")
                         val held = hands.carry ?: continue
                         held.at = c.position
                         if (!held.moved && (c.position - held.start).getDistance() > viewConfiguration.touchSlop) { held.moved = true; if (drawer.value > 0f) slide(0f); if (pager.currentPage < STREET) scope.launch { pager.scrollToPage(STREET) } }
@@ -285,7 +307,6 @@ fun Home(
                     if (panel != Panel.NONE || drawer.value > .02f || fall.isRunning || pager.currentPage == MONTH) return@awaitEachGesture
                     var kind = Drag.NONE
                     val first: PointerInputChange = awaitTouchSlopOrCancellation(down.id) { c, over ->
-                        android.util.Log.d("Touch", "slop $over")
                         kind = when {
                             abs(over.y) < abs(over.x) -> Drag.NONE
                             // a list in a widget moves up and down by itself
@@ -350,7 +371,7 @@ fun Home(
                     }
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         spots.slots = if (short) 4 else 8
-                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
+                        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2, flingBehavior = turning) { page ->
                             if (page == MONTH) Box(Modifier.fillMaxSize()) {
                                 MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS)
                                 Guest(stage, MONTH, FULL, store.black, onBoy)
