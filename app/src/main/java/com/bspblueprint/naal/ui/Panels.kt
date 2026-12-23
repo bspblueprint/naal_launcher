@@ -5,8 +5,10 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -52,10 +54,14 @@ import com.bspblueprint.naal.Store
 import com.bspblueprint.naal.calendar.Words
 import com.bspblueprint.naal.calendar.ap
 import com.bspblueprint.naal.calendar.hm
+import com.bspblueprint.naal.saver.SaverActivity
+import com.bspblueprint.naal.update.Release
+import com.bspblueprint.naal.update.UpdateState
+import com.bspblueprint.naal.update.Updater
 import java.time.LocalDateTime
 
 @Composable
-private fun Panel(look: Look, ta: String, en: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Panel(look: Look, ta: String, en: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val ink = css(look.panelText)
     Column(Modifier.fillMaxSize().background(css(look.panel)).clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Heading(ta, en, ink, onClose, Modifier.padding(top = 14.dp, bottom = 12.dp))
@@ -88,7 +94,7 @@ fun isHomeApp(context: Context): Boolean =
     context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
 
 @Composable
-fun SettingsPanel(store: Store, look: Look, now: LocalDateTime, onWater: () -> Unit, onClose: () -> Unit) = Panel(look, "அமைப்புகள்", "Settings", onClose) {
+fun SettingsPanel(store: Store, updater: Updater, look: Look, now: LocalDateTime, onWater: () -> Unit, onClose: () -> Unit) = Panel(look, "அமைப்புகள்", "Settings", onClose) {
     val context = LocalContext.current
     val title = css(look.wordTitle)
     val ink = css(look.wordText)
@@ -104,6 +110,10 @@ fun SettingsPanel(store: Store, look: Look, now: LocalDateTime, onWater: () -> U
                 .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
         }
     }
+
+    // an update that is waiting comes first, and stays there until it is done with
+    val waiting = updater.state.let { it is UpdateState.Found || it is UpdateState.Getting || it is UpdateState.Asking || (it is UpdateState.Problem && it.release != null) }
+    if (waiting) UpdateCard(store, updater, look)
 
     Card(look) {
         Toggle("Water reminder", "He asks you to drink water", store.waterOn, look) { store.waterOn = it }
@@ -136,10 +146,24 @@ fun SettingsPanel(store: Store, look: Look, now: LocalDateTime, onWater: () -> U
 
     Card(look) {
         Txt("Home screen", 18f, title, weight = FontWeight.W700, family = Baloo)
+        Txt("Colors", 15f, ink)
+        Choices(listOf(false to "Tamil month", true to "Black"), store.black, look) { store.black = it }
         Txt("App names", 15f, ink)
         Choices(listOf("ta" to "தமிழ்", "both" to "Both", "en" to "English"), store.names, look) { store.names = it }
         Toggle("Word of the day", "Guess a Tamil word under the date", store.wordOfDay, look) { store.wordOfDay = it }
     }
+
+    Card(look) {
+        Txt("Screen saver", 18f, title, weight = FontWeight.W700, family = Baloo)
+        Txt("The time, the Tamil date and the street, on black. The phone can start it by itself while it charges, once Naal is chosen in the phone’s screen saver settings.", 15f, ink)
+        Pill("Show it now", css(look.tab), css(look.tabText)) { context.startActivity(Intent(context, SaverActivity::class.java)) }
+        Pill("Phone’s screen saver settings", css(look.button), ink) {
+            runCatching { context.startActivity(Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { Toast.makeText(context, "This phone has no screen saver settings. Use “Show it now”.", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    if (!waiting) UpdateCard(store, updater, look)
 
     Txt(
         "Naal ${BuildConfig.VERSION_NAME}. Thithi and star are worked out for sunrise in Chennai. Rahu kalam, Yamagandam, Kuligai and Nalla neram follow the usual printed weekday tables, which take sunrise as 6 AM. " +
@@ -149,7 +173,34 @@ fun SettingsPanel(store: Store, look: Look, now: LocalDateTime, onWater: () -> U
 }
 
 @Composable
-private fun Card(look: Look, content: @Composable ColumnScope.() -> Unit) {
+private fun UpdateCard(store: Store, updater: Updater, look: Look) = Card(look) {
+    val ink = css(look.wordText)
+    val context = LocalContext.current
+    var wanted by remember { mutableStateOf<Release?>(null) }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { wanted?.let { if (updater.allowed()) updater.install(it) }; wanted = null }
+    fun get(r: Release) { if (updater.allowed()) updater.install(r) else { wanted = r; runCatching { allow.launch(updater.allowIntent()) } } }
+    Txt("App updates", 18f, css(look.wordTitle), weight = FontWeight.W700, family = Baloo)
+    when (val s = updater.state) {
+        UpdateState.Idle -> { Txt("You have Naal ${BuildConfig.VERSION_NAME}.", 15f, ink); Pill("Check now", css(look.tab), css(look.tabText)) { updater.check() } }
+        UpdateState.Checking -> Txt("Looking for a newer version…", 15f, ink)
+        UpdateState.Newest -> { Txt("Naal ${BuildConfig.VERSION_NAME} is the newest version.", 15f, ink); Pill("Check again", css(look.tab), css(look.tabText)) { updater.check() } }
+        is UpdateState.Found -> {
+            Txt("Naal ${s.release.name} is ready (${"%.1f".format(s.release.size / 1e6)} MB). You have ${BuildConfig.VERSION_NAME}.", 15f, ink)
+            Pill("Download and install", css(look.tab), css(look.tabText)) { get(s.release) }
+        }
+        is UpdateState.Getting -> Txt("Downloading Naal ${s.release.name}: ${s.percent}%", 15f, ink)
+        is UpdateState.Asking -> Txt("Android will ask you to install Naal ${s.release.name}.", 15f, ink)
+        is UpdateState.Problem -> {
+            Txt(s.message, 15f, ink)
+            Pill(if (s.release != null) "Try again" else "Check again", css(look.tab), css(look.tabText)) { s.release?.let { get(it) } ?: updater.check() }
+            if (s.release != null) Pill("Open the download page", css(look.button), ink) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${BuildConfig.REPO}/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        }
+    }
+    Toggle("Check once a day", "Only asks GitHub for the newest version number", store.updateCheck, look) { store.updateCheck = it }
+}
+
+@Composable
+fun Card(look: Look, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth().background(css(look.word), shape).border(1.5.dp, Gold, shape).padding(16.dp, 13.dp, 16.dp, 15.dp), Arrangement.spacedBy(10.dp), content = content)
 }

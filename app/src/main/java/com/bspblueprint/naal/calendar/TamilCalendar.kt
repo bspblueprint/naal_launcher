@@ -79,6 +79,14 @@ object TamilCalendar {
         return TamilDate(month, n)
     }
 
+    fun monthStart(date: LocalDate): LocalDate = date.minusDays(tamil(date).day - 1L)
+
+    /** 29 to 32 days. */
+    fun monthLength(start: LocalDate): Int {
+        val month = tamil(start).month
+        return (28..33).first { tamil(start.plusDays(it.toLong())).month != month }
+    }
+
     fun monthName(month: Int) = CalendarData.months[month]
     fun weekday(date: LocalDate) = CalendarData.weekdays[date.dayOfWeek.value % 7]
 

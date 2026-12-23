@@ -140,6 +140,13 @@ class Stage(
         }
     }
 
+    /** On the screen saver he only rests and, when asked to, does a small thing. */
+    fun saver(act: Boolean) {
+        visible = true
+        if (busy) return
+        run { val h = clock().hour; if (act) small(h) else { if (boy.image == null) settle(h) else back() } }
+    }
+
     fun tapped(micAllowed: Boolean) {
         when (bubble?.kind) {
             Bubble.Kind.WATER -> answer(true)
@@ -263,6 +270,10 @@ class Stage(
     /** A small thing that fits the hour. */
     private suspend fun act(hour: Int) {
         acted()
+        small(hour)
+    }
+
+    private suspend fun small(hour: Int) {
         go(rest(hour)); settle(hour)
         when (hour) {
             5 -> play("stretch", fps = 22)

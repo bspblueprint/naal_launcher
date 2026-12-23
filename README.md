@@ -7,7 +7,7 @@ An Android home screen built around the Tamil daily tear-off calendar.
 - **People:** a boy who lives in the street. He does something small when the home screen opens and every hour or so, reminds you to drink water, and answers when you tap him. Akka comes to tell the time, and thatha comes to say a Thirukkural.
 - **Apps:** your own apps with their original icons, a search, and Tamil names for everyday apps. Hold an app to add it to the home screen, remove it, or uninstall it.
 
-It works on Android 8 and later. It has no internet permission, no ads and no accounts.
+It works on Android 8 and later. It has no ads and no accounts, and uses the internet only to look for a newer version of itself.
 
 ## Install
 

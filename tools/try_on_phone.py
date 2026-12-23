@@ -151,6 +151,74 @@ home()
 sh("wm density reset; settings put system font_scale 1.0")
 time.sleep(4)
 
+print("--- the month")
+if tap("Tamil month calendar"):
+    want("Days to remember")
+    time.sleep(1)
+    shot("40-month")
+    tap("Next month")
+    want("Thai Pongal")
+    shot("41-next-month")
+    home()
+    time.sleep(1)
+
+
+def settings(text, swipes=8):
+    """Opens Naal's settings and scrolls until the text shows."""
+    sh("input swipe 540 2000 540 700 250")
+    time.sleep(1.5)
+    tap("Naal settings")
+    time.sleep(1)
+    for _ in range(swipes):
+        if find(text, 0):
+            break
+        sh("input swipe 540 1700 540 900 400")
+        time.sleep(1)
+    return want(text, 2)
+
+
+print("--- black theme")
+if settings("Tamil month"):
+    tap("Black")
+    time.sleep(1)
+    shot("42-black-settings")
+    home()
+    time.sleep(2)
+    shot("43-black-home")
+    if tap("Tamil month calendar"):
+        time.sleep(1)
+        shot("44-black-month")
+    home()
+    time.sleep(1)
+    if tap("Talk to him"):
+        time.sleep(3)
+        shot("45-black-listening")
+        sh("input tap 540 1500")
+    home()
+    time.sleep(2)
+    settings("Tamil month")
+    tap("Tamil month")
+    home()
+    time.sleep(1)
+
+print("--- screen saver")
+if settings("Show it now"):
+    tap("Show it now")
+    time.sleep(8)
+    shot("46-saver")
+    sh("input tap 540 1200")
+    time.sleep(1)
+    home()
+sh(f"settings put secure screensaver_enabled 1; settings put secure screensaver_components {PKG}/.saver.NaalDream; am start -n com.android.systemui/.Somnambulator")
+time.sleep(8)
+shot("47-phones-own-saver")
+if PKG not in sh("dumpsys dreams"):
+    print("MISSING the phone's own screen saver", flush=True)
+    problems.append("dream")
+sh("input tap 540 1200; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+home()
+time.sleep(2)
+
 print("--- talking to him")
 if tap("Talk to him"):
     time.sleep(1.5)
@@ -211,6 +279,20 @@ open(f"{OUT}/log.txt", "w").write("\n".join(mine[-300:]))
 print("\n".join(l.split("Naal")[-1] for l in log.split("\n") if " played " in l or "the voice stopped" in l))
 print(sh(f"dumpsys gfxinfo {PKG} | grep -E 'Total frames|Janky frames|percentile' | head -8"))
 print("memory:", sh(f"dumpsys meminfo {PKG} | grep -E 'TOTAL( PSS)?:?'").strip()[:200])
+if len(sys.argv) > 3:
+    print("--- updates, from an old version")
+    adb("uninstall", PKG)
+    adb("install", "-g", sys.argv[3])
+    sh(f"cmd package set-home-activity {PKG}/.MainActivity; appops set {PKG} REQUEST_INSTALL_PACKAGES allow; date -u {time.strftime('%m%d%H%M%Y', time.gmtime())}")
+    home()
+    time.sleep(8)
+    # it looks once by itself, so the button on the home screen may already be there
+    if not tap("Update", 15):
+        settings("Check now") and tap("Check now")
+    if tap("Download and install", 30):
+        # the released version has another key than this test, so the app must say so and leave the old one in place
+        want("different key", 90)
+        shot("50-update")
 if crash:
     print("\n".join(crash[:80]))
     problems.append("crash")

@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -35,8 +37,9 @@ import com.bspblueprint.naal.talk.Line
 import com.bspblueprint.naal.talk.Voice
 import com.bspblueprint.naal.talk.Who
 import com.bspblueprint.naal.ui.Home
-import com.bspblueprint.naal.ui.Looks
+import com.bspblueprint.naal.update.Updater
 import com.bspblueprint.naal.ui.css
+import com.bspblueprint.naal.ui.lookOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -55,6 +58,7 @@ class MainActivity : ComponentActivity() {
         apps = Apps(this, lifecycleScope, store)
         apps.start()
         voice = Voice(this)
+        val updater = Updater(this, lifecycleScope, store).also { Updater.current = it }
         frames = Frames(assets)
         val kurals by lazy { Kurals.load(this) }
         val painter = ScenePainter(applicationContext)
@@ -63,17 +67,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
             val resumed = state.isAtLeast(Lifecycle.State.RESUMED)
+            LaunchedEffect(resumed) { if (resumed) updater.checkQuietly() }
             val now by produceState(LocalDateTime.now(), resumed) {
                 while (resumed) { value = LocalDateTime.now(); delay(60_000 - System.currentTimeMillis() % 60_000 + 30) }
             }
             // dark status bar icons over the light months, white ones over the dark
-            val ink = css(Looks[remember(now.toLocalDate()) { TamilCalendar.tamil(now.toLocalDate()).month }].ink)
+            val ink = css(lookOf(remember(now.toLocalDate()) { TamilCalendar.tamil(now.toLocalDate()).month }, store.black).ink)
             LaunchedEffect(ink) { WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = ink.red + ink.green + ink.blue < 1.5f }
 
             val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> stage.next = if (ok) Stage.Next.LISTEN else Stage.Next.CHOOSE }
-            MaterialTheme {
+            MaterialTheme(if (store.black) darkColorScheme() else lightColorScheme()) {
                 Home(
-                    store, apps, stage, frames, painter, now, resumed, home,
+                    store, apps, updater, stage, frames, painter, now, resumed, home,
                     onSay = { word ->
                         lifecycleScope.launch { if (!voice.say(Who.AKKA, listOf(Line(word, true)))) Toast.makeText(this@MainActivity, "This phone has no Tamil voice yet. Add it in Settings, Phone’s voices.", Toast.LENGTH_LONG).show() }
                     },
@@ -99,6 +104,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        Updater.current = null
         apps.stop()
         voice.close()
         super.onDestroy()

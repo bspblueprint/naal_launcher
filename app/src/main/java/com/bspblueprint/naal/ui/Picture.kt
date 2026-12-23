@@ -90,7 +90,7 @@ private val skies = listOf(
 /** The street for this day and hour, the boy who lives in it, and what he says. */
 @Composable
 fun Picture(
-    date: LocalDate, part: Int, tip: Tip?, stage: Stage, frames: Frames, painter: ScenePainter,
+    date: LocalDate, part: Int, tip: Tip?, stage: Stage, frames: Frames, painter: ScenePainter, black: Boolean,
     onScene: (Scene) -> Unit, onBoy: () -> Unit, modifier: Modifier = Modifier,
 ) = BoxWithConstraints(modifier) {
     val density = LocalDensity.current
@@ -153,7 +153,7 @@ fun Picture(
     )
 
     val bubble = stage.bubble
-    if (bubble != null) SpeechBubble(bubble, stage, feet - canvas * grown(bubble.who) * .82f, if (bubble.who == Who.BOY) boyAt + stage.boy.x * world else guestAt)
+    if (bubble != null) SpeechBubble(bubble, black, stage, feet - canvas * grown(bubble.who) * .82f, if (bubble.who == Who.BOY) boyAt + stage.boy.x * world else guestAt)
     else if (tip != null) {
         val back = when (tip.mood) { Mood.WARN -> Color(0xEB9A1C16); Mood.GOOD -> Color(0xEB1E6A35); Mood.PLAIN -> Color(0xD91B1420) }
         Txt(tip.text, 13.5f, Color.White, Modifier.padding(8.dp).background(back, RoundedCornerShape(14.dp)).padding(11.dp, 4.dp), FontWeight.W600)
@@ -174,9 +174,9 @@ private fun DrawScope.person(image: ImageBitmap, x: Float, feet: Float, size: Fl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpeechBubble(b: Bubble, stage: Stage, head: Float, speaker: Float) {
-    val paper = Color(0xFFFFFAF0)
-    val ink = Color(0xFF3A1420)
+private fun SpeechBubble(b: Bubble, black: Boolean, stage: Stage, head: Float, speaker: Float) {
+    val paper = if (black) Color(0xFF141414) else Color(0xFFFFFAF0)
+    val ink = if (black) Color(0xFFF3EEE4) else Color(0xFF3A1420)
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier.layout { m, c ->
@@ -192,14 +192,14 @@ private fun SpeechBubble(b: Bubble, stage: Stage, head: Float, speaker: Float) {
     ) {
         Txt(b.title, 17.5f, ink, weight = FontWeight.W700, family = Baloo, line = 1.25f)
         if (b.body.isNotEmpty()) Txt(b.body, if (b.body.length > 220) 13.5f else 15f, ink, Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()), line = 1.32f)
-        if (b.note.isNotEmpty()) Txt(b.note, 13.5f, Color(0xFF9A1C16), weight = FontWeight.W600, line = 1.25f)
+        if (b.note.isNotEmpty()) Txt(b.note, 13.5f, if (black) Color(0xFFFF9B8F) else Color(0xFF9A1C16), weight = FontWeight.W600, line = 1.25f)
         if (b.kind == Bubble.Kind.WATER) Row(Modifier.padding(top = 4.dp).widthIn(max = 300.dp), Arrangement.spacedBy(8.dp)) {
             Pill("I drank", Color(0xFF1E6A35), Color.White, Modifier.weight(1f), Color(0xFF1E6A35)) { stage.answer(true) }
-            Pill("Not now", paper, Color(0xFF6B3A1A), Modifier.weight(1f), Color(0xFFB98A5A)) { stage.answer(false) }
+            Pill("Not now", paper, if (black) Color(0xFFFFD97A) else Color(0xFF6B3A1A), Modifier.weight(1f), Color(0xFFB98A5A)) { stage.answer(false) }
         }
         if (b.chips.isNotEmpty()) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(7.dp), Arrangement.spacedBy(7.dp)) {
             for (c in b.chips) Box(
-                Modifier.background(Color(0xFFFBE9BD), RoundedCornerShape(20.dp)).border(1.2.dp, Gold, RoundedCornerShape(20.dp)).clickable { stage.ask(c) }.padding(13.dp, 10.dp),
+                Modifier.background(if (black) Color(0xFF2B2B2B) else Color(0xFFFBE9BD), RoundedCornerShape(20.dp)).border(1.2.dp, Gold, RoundedCornerShape(20.dp)).clickable { stage.ask(c) }.padding(13.dp, 10.dp),
             ) { Txt(c, 14f, ink, weight = FontWeight.W600, line = 1.2f) }
         }
     }

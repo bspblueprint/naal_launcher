@@ -77,6 +77,8 @@ import com.bspblueprint.naal.scene.Scene
 import com.bspblueprint.naal.scene.ScenePainter
 import com.bspblueprint.naal.stage.Frames
 import com.bspblueprint.naal.stage.Stage
+import com.bspblueprint.naal.update.UpdateState
+import com.bspblueprint.naal.update.Updater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -84,13 +86,13 @@ import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.min
 
-enum class Panel { NONE, WORDS, SETTINGS }
+enum class Panel { NONE, WORDS, MONTH, SETTINGS }
 private enum class Drag { NONE, DRAWER, TEAR }
 
 /** The whole home screen: clock, tear-off calendar, the street, the apps, and the panels that slide over them. */
 @Composable
 fun Home(
-    store: Store, apps: Apps, stage: Stage, frames: Frames, painter: ScenePainter, now: LocalDateTime, resumed: Boolean,
+    store: Store, apps: Apps, updater: Updater, stage: Stage, frames: Frames, painter: ScenePainter, now: LocalDateTime, resumed: Boolean,
     homePressed: Flow<Unit>, onSay: (String) -> Unit, onBoy: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -99,7 +101,7 @@ fun Home(
     var ahead by remember { mutableIntStateOf(0) }
     LaunchedEffect(today) { ahead = 0 }
     val date = today.plusDays(ahead.toLong())
-    val look = Looks[remember(date) { TamilCalendar.tamil(date).month }]
+    val look = lookOf(remember(date) { TamilCalendar.tamil(date).month }, store.black)
     val part = TamilCalendar.part(now.hour)
 
     val drawer = remember { Animatable(0f) }
@@ -206,7 +208,9 @@ fun Home(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             if (ahead > 0) Pill("இன்று", css(look.word), css(look.wordTitle)) { ahead = 0 }
+                            if (updater.state is UpdateState.Found) Pill("Update", css(look.tab), css(look.tabText)) { panel = Panel.SETTINGS }
                             if (store.wordOfDay) Pill(if (store.learned.size == 1) "1 word" else "${store.learned.size} words", css(look.tab), css(look.tabText)) { panel = Panel.WORDS }
+                            Round("Tamil month calendar", { panel = Panel.MONTH }) { CalendarIcon(ink, Modifier.size(22.dp)) }
                         }
                     }
                     val card = if (short) 148 else 156
@@ -223,7 +227,7 @@ fun Home(
                         })
                     }
                     Box(Modifier.fillMaxWidth().weight(1f).background(Gold).padding(vertical = 2.5.dp)) {
-                        Picture(date, part, TamilCalendar.tip(date, if (ahead == 0) now.toLocalTime() else null), stage, frames, painter, { scene = it }, onBoy, Modifier.fillMaxSize())
+                        Picture(date, part, TamilCalendar.tip(date, if (ahead == 0) now.toLocalTime() else null), stage, frames, painter, store.black, { scene = it }, onBoy, Modifier.fillMaxSize())
                     }
                     Dock(look, date, scene, apps, store, if (short) 4 else 8) { slide(1f) }
                 }
@@ -240,7 +244,8 @@ fun Home(
             if (panel != Panel.NONE) last = panel
             when (last) {
                 Panel.WORDS -> WordsPanel(store, look) { panel = Panel.NONE }
-                else -> SettingsPanel(store, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
+                Panel.MONTH -> MonthPanel(look, today, date) { panel = Panel.NONE }
+                else -> SettingsPanel(store, updater, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
             }
         }
         }
@@ -253,15 +258,15 @@ private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: 
     val ink = css(look.panelText)
     val path = remember(date) { PathParser().parsePathString(Kolam.path(date)).toPath() }
     Box(Modifier.fillMaxWidth().background(css(look.panel)).clipToBounds()) {
-        scene?.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
+        if (!store.black) scene?.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
         // kept as a picture: these many small curves are slow to draw again each time something above them moves
         Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
             val k = 300.dp.toPx() / 172
             translate(size.width / 2 - 86 * k, size.height / 2 - 92 * k) {
                 scale(k, k, Offset.Zero) {
                     translate(6f, 6f) {
-                        drawPath(path, Gold, alpha = .3f, style = Stroke(1.6f))
-                        for ((x, y) in Kolam.dots) drawCircle(Gold, 1.9f, Offset(x, y), alpha = .3f)
+                        drawPath(path, Gold, alpha = if (store.black) .16f else .3f, style = Stroke(1.6f))
+                        for ((x, y) in Kolam.dots) drawCircle(Gold, 1.9f, Offset(x, y), alpha = if (store.black) .16f else .3f)
                     }
                 }
             }
