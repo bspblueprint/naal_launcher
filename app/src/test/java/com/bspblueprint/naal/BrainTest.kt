@@ -2,6 +2,7 @@ package com.bspblueprint.naal
 
 import com.bspblueprint.naal.talk.Brain
 import com.bspblueprint.naal.talk.Kurals
+import com.bspblueprint.naal.talk.Stories
 import com.bspblueprint.naal.talk.Who
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,7 +15,8 @@ import java.time.LocalDateTime
 
 class BrainTest {
     private val kurals = Kurals(File("src/main/assets/kural.tsv").readLines().asSequence())
-    private val brain = Brain { kurals }
+    private val stories = Stories(File("src/main/assets/stories.txt").readText())
+    private val brain = Brain({ stories }) { kurals }
     private val now = LocalDateTime.parse("2026-12-22T10:05")
     private fun ask(q: String, tamil: Boolean = false) = brain.answer(q, now, tamil)
 
@@ -32,6 +34,23 @@ class BrainTest {
         }
         assertEquals("Thirukkural 391", ask("kural number 391").title)
         assertTrue(ask("kural 391", true).body.contains("கற்க"))
+    }
+
+    @Test fun `thatha tells a story, a part at a time`() {
+        for (q in listOf("tell a story", "a moral story please", "கதை சொல்லு", "ஒரு கதை சொல்லுங்க")) {
+            val r = ask(q)
+            assertEquals(q, Who.THATHA, r.who)
+            assertEquals(stories.moralOf(LocalDate.of(2026, 12, 22)).parts, r.parts.map { it.body })
+            assertTrue(r.say.size > 20 && r.say.all { it.tamil })
+        }
+        for (q in listOf("Thagaval", "இன்று ஒரு தகவல்", "தகவல் சொல்லுங்க")) assertEquals(q, stories.thagavalOf(LocalDate.of(2026, 12, 22)).en, ask(q).title)
+        repeat(20) { assertTrue(ask("another story").title != ask("a story").title) }
+    }
+
+    @Test fun `there is a new thagaval every day of a month`() {
+        assertEquals(31, (0L until 31L).map { stories.thagavalOf(LocalDate.of(2027, 1, 1).plusDays(it)).ta }.toSet().size)
+        assertEquals(8, (0L until 8L).map { stories.moralOf(LocalDate.of(2027, 1, 1).plusDays(it)).ta }.toSet().size)
+        for (s in stories.thagaval + stories.morals) for (p in s.parts) for (t in Stories.sentences(p)) assertTrue(t, t.split(" ").size <= 16 && t.last() in ".!?")
     }
 
     @Test fun `akka tells the time`() {

@@ -6,6 +6,7 @@ import com.bspblueprint.naal.talk.Kurals
 import com.bspblueprint.naal.talk.Recorded
 import com.bspblueprint.naal.talk.Reply
 import com.bspblueprint.naal.talk.Script
+import com.bspblueprint.naal.talk.Stories
 import com.bspblueprint.naal.talk.Who
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -19,13 +20,18 @@ class RecordedTest {
     private val assets = File("src/main/assets")
     private val clips = File(assets, "voice/index.tsv").useLines { Recorded.index(it) }
     private val kurals = Kurals(File(assets, "kural.tsv").readLines().asSequence())
-    private val brain = Brain { kurals }
+    private val stories = Stories(File(assets, "stories.txt").readText())
+    private val brain = Brain({ stories }) { kurals }
     private val today = LocalDate.of(2026, 12, 23)
 
     private fun check(who: Who, text: String) = assertNotNull("$who: $text", Recorded.find(clips, who, text))
     private fun check(r: Reply) { for (l in r.say) if (l.tamil) check(r.who, l.text) }
 
     @Test fun `every Thirukkural and its meaning is recorded`() { for (n in 1..kurals.size) check(brain.answer("குறள் $n", today.atTime(9, 0), true)) }
+
+    @Test fun `every story is recorded`() {
+        for (s in stories.thagaval + stories.morals) for (p in s.parts) for (t in Stories.sentences(p)) assertNotNull(t, Recorded.find(clips, Who.THATHA, t))
+    }
 
     @Test fun `every time of day is recorded`() { for (m in 0L until 1440L) check(brain.answer("நேரம் என்ன", today.atStartOfDay().plusMinutes(m), true)) }
 

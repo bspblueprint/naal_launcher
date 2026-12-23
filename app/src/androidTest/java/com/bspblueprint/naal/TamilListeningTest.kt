@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.naal.talk.Brain
 import com.bspblueprint.naal.talk.Mel
 import com.bspblueprint.naal.talk.Kurals
+import com.bspblueprint.naal.talk.Stories
 import com.bspblueprint.naal.talk.Sentence
 import com.bspblueprint.naal.talk.TamilModel
 import kotlinx.coroutines.runBlocking
@@ -54,7 +55,7 @@ class TamilListeningTest {
         tts.setLanguage(Locale("ta", "IN"))
         val voices = tts.voices.filter { it.locale.language == "ta" && !it.name.endsWith("-language") }.sortedBy { it.name }
         assertTrue("this phone has no Tamil voice", voices.isNotEmpty())
-        val brain = Brain { Kurals.load(context) }
+        val brain = Brain({ Stories.load(context) }) { Kurals.load(context) }
         val now = LocalDateTime.of(2026, 12, 23, 8, 5)
         var right = 0
         var wrong = 0

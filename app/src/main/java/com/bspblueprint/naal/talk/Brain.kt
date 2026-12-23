@@ -13,17 +13,17 @@ import java.util.Locale
 
 enum class Who { BOY, THATHA, AKKA }
 
-/** Something to say aloud. [tamil] picks the voice. */
-data class Line(val text: String, val tamil: Boolean)
+/** Something to say aloud. [tamil] picks the voice, and [rest] is a longer breath after it, in milliseconds. */
+data class Line(val text: String, val tamil: Boolean, val rest: Int = 0)
 
-/** What to show and what to say. [understood] is false when the question made no sense to him. */
-data class Reply(val who: Who, val title: String, val body: String, val say: List<Line>, val understood: Boolean = true)
+/** What to show and what to say. [understood] is false when the question made no sense to him. A story comes in [parts], shown and said one after another. */
+data class Reply(val who: Who, val title: String, val body: String, val say: List<Line>, val understood: Boolean = true, val parts: List<Reply> = emptyList())
 
 /**
  * Answers a spoken question from what the launcher already knows. Nothing here uses the internet.
  * Speech-to-text spells Tamil words in many ways, so each topic is found by the bits that stay the same.
  */
-class Brain(private val kurals: () -> Kurals) {
+class Brain(private val stories: () -> Stories = { error("no stories here") }, private val kurals: () -> Kurals) {
     private val english: Locale = Locale.forLanguageTag("en-IN")
     private val ta = Locale.forLanguageTag("ta-IN")
 
@@ -55,11 +55,8 @@ class Brain(private val kurals: () -> Kurals) {
             val d = (0L..500L).map { today.plusDays(it) }.firstOrNull { TamilCalendar.isMuhurtham(it) }
             if (d != null) return on(d, today, tamil, "The next muhurtham day", "அடுத்த முகூர்த்த நாள்")
         }
-        if (has("story", "stories", "moral", "thagaval", "tagaval", "thagavel", "கதை", "தகவல்")) return say(
-            Who.BOY, tamil, "Thatha’s stories", "தாத்தாவின் கதைகள்",
-            "Thatha’s stories are coming in the next update. You can ask him for a Thirukkural now.",
-            "தாத்தாவின் கதைகள் அடுத்த பதிப்பில் வரும். இப்போது திருக்குறள் கேளுங்கள்.",
-        )
+        if (has("thagaval", "tagaval", "thagavel", "thakaval", "தகவல்")) return story(q, tamil, { stories().thagavalOf(today) }) { stories().thagaval }
+        if (has("story", "stories", "moral", "kathai", "kadhai", "கதை")) return story(q, tamil, { stories().moralOf(today) }) { stories().morals }
         if (has("thithi", "tithi", "திதி", "natchath", "nakshat", "nachath", "நட்சத்திர", "star")) {
             val p = TamilCalendar.panchang(today)
             return say(
@@ -83,9 +80,19 @@ class Brain(private val kurals: () -> Kurals) {
     private fun say(who: Who, tamil: Boolean, title: String, titleTa: String, body: String, bodyTa: String) =
         if (tamil) Reply(who, titleTa, bodyTa, listOf(Line(bodyTa, true))) else Reply(who, title, body, listOf(Line(body, false)))
 
+    private fun wantsOther(q: String) = listOf("another", "next", "different", "one more", "வேறு", "இன்னொரு", "அடுத்த").any { it in q }
+
+    /** Thatha tells it in Tamil, whichever language he was asked in. */
+    private fun story(q: String, tamil: Boolean, today: () -> Story, all: () -> List<Story>): Reply {
+        val s = if (wantsOther(q)) (all() - today()).random() else today()
+        val title = if (tamil) s.ta else s.en
+        val parts = s.parts.map { p -> Reply(Who.THATHA, title, p, Stories.sentences(p).map { Line(it, true, rest = 260) }) }
+        return parts[0].copy(say = parts.flatMap { it.say }, parts = parts)
+    }
+
     private fun kural(q: String, today: LocalDate, tamil: Boolean): Reply {
         val n = Regex("\\d+").find(q)?.value?.toIntOrNull()
-        val k = n?.let { kurals().byNumber(it) } ?: if (listOf("another", "next", "different", "one more", "வேறு", "இன்னொரு", "அடுத்த").any { it in q }) kurals().other() else kurals().ofTheDay(today)
+        val k = n?.let { kurals().byNumber(it) } ?: if (wantsOther(q)) kurals().other() else kurals().ofTheDay(today)
         val meaning = if (tamil) k.tamil else k.english + "."
         return Reply(
             Who.THATHA, if (tamil) "குறள் ${k.number}" else "Thirukkural ${k.number}", "${k.line1}\n${k.line2}\n\n$meaning",

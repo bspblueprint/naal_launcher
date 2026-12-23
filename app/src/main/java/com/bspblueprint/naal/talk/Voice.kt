@@ -152,7 +152,7 @@ class Voice(private val context: Context) {
         quiet = null
         if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) { quiet = Quiet.NO_VOLUME; return false }
         val own = store.voiceOf(who, true) == null
-        val clips = withContext(Dispatchers.IO) { lines.map { l -> if (own && l.tamil) recorded.find(who, l.text) else null } }
+        val clips = withContext(Dispatchers.IO) { lines.map { l -> if (own && l.tamil) recorded.find(who, l.text)?.let { it.dropLast(1) + (it.last().first to it.last().second + l.rest) } else null } }
         var i = 0
         while (i < lines.size) {
             val start = i
