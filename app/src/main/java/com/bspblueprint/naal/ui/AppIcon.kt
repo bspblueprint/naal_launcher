@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect as Bounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -36,21 +38,40 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bspblueprint.naal.apps.App
 import com.bspblueprint.naal.apps.Apps
+import com.bspblueprint.naal.apps.Place
 
-/** An app with its own icon. Tap to open it; hold for more. */
+/** One app held by the finger. Until it is [moved], letting go opens its menu. */
+class Carry(val app: App, val from: Place, val start: Offset) {
+    var at by mutableStateOf(start)
+    var moved by mutableStateOf(false)
+}
+
+/** What the finger is doing with the apps, for the whole home screen. */
+class Hands {
+    var carry by mutableStateOf<Carry?>(null)
+    /** The app and place whose menu is open. */
+    var menu by mutableStateOf<Pair<String, Place>?>(null)
+    var finger = Offset.Zero
+    var down = false
+
+    fun hold(app: App, from: Place) { if (down) carry = Carry(app, from, finger) else menu = app.key to from }
+}
+
+/** An app with its own icon. Tap to open it; hold it to move it, or let go for more. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AppIcon(app: App, apps: Apps, names: String, ink: Color, onHome: Boolean, onFull: () -> Unit, modifier: Modifier = Modifier) {
+fun AppIcon(app: App, apps: Apps, names: String, ink: Color, hands: Hands, place: Place, onHome: Boolean, onAdd: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
     val icon by produceState<ImageBitmap?>(null, app.key, apps.version) { value = apps.icon(app) }
     var bounds by remember { mutableStateOf(Bounds.Zero) }
-    var menu by remember { mutableStateOf(false) }
+    val menu = hands.menu == app.key to place
+    val away = hands.carry?.let { it.moved && it.app.key == app.key && it.from == place } == true
     val view = LocalView.current
     val touch = LocalHapticFeedback.current
-    Box(modifier, Alignment.TopCenter) {
+    Box(modifier.alpha(if (away) .25f else 1f), Alignment.TopCenter) {
         Column(
             Modifier.fillMaxWidth().heightIn(min = 74.dp).combinedClickable(
                 remember { MutableInteractionSource() }, ripple(bounded = false, radius = 38.dp),
-                onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
+                onLongClick = { touch.performHapticFeedback(HapticFeedbackType.LongPress); hands.hold(app, place) },
             ) {
                 val r = Rect(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt())
                 apps.open(app, r, ActivityOptions.makeClipRevealAnimation(view, r.left, r.top, r.width(), r.height()).toBundle())
@@ -63,10 +84,10 @@ fun AppIcon(app: App, apps: Apps, names: String, ink: Color, onHome: Boolean, on
             Fit(first, 13.5f, ink, Modifier.padding(top = 3.dp), FontWeight.W600, line = 1.15f, align = TextAlign.Center)
             if (names == "both" && tamil != null) Fit(app.label, 12.5f, ink, line = 1.15f, align = TextAlign.Center)
         }
-        DropdownMenu(menu, { menu = false }) {
-            fun close(then: () -> Unit) { menu = false; then() }
-            if (onHome) DropdownMenuItem({ Txt("Remove from home", 16f, Color.Unspecified) }, { close { apps.unpin(app) } })
-            else DropdownMenuItem({ Txt("Add to home", 16f, Color.Unspecified) }, { close { if (!apps.pin(app)) onFull() } })
+        DropdownMenu(menu, { hands.menu = null }) {
+            fun close(then: () -> Unit) { hands.menu = null; then() }
+            if (onHome) DropdownMenuItem({ Txt("Remove from home", 16f, Color.Unspecified) }, { close(onRemove) })
+            else DropdownMenuItem({ Txt("Add to home", 16f, Color.Unspecified) }, { close(onAdd) })
             DropdownMenuItem({ Txt("App info", 16f, Color.Unspecified) }, { close { apps.details(app) } })
             DropdownMenuItem({ Txt("Uninstall", 16f, Color.Unspecified) }, { close { apps.uninstall(app) } })
         }

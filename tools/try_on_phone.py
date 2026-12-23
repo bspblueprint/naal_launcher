@@ -245,6 +245,88 @@ if tap("Talk to him"):
         shot("13-akka-time")
         time.sleep(8)
 
+print("--- app pages")
+
+
+def finger(kind, x, y):
+    return sh(f"input motionevent {kind} {int(x)} {int(y)} 2>&1")
+
+
+def carry(name, path, picture=None):
+    """Holds the app with this name and takes it along the path; each stop is x, y and seconds to stay."""
+    at = next(((x, y) for t, x, y in texts() if t == name), None)
+    if not at:
+        print("MISSING app", name, flush=True)
+        problems.append("app " + name)
+        return
+    x, y = at[0], at[1] - 90
+    finger("DOWN", x, y)
+    time.sleep(1.2)
+    for i, (px, py, stay) in enumerate(path):
+        for k in (.3, .7, 1):
+            finger("MOVE", x + (px - x) * k, y + (py - y) * k)
+        x, y = px, py
+        time.sleep(stay)
+        if picture and i == len(path) - 1:
+            shot(picture)
+    finger("UP", x, y)
+    time.sleep(1.5)
+
+
+def page():
+    return next((t for t, x, y in texts() if t.startswith("Page ")), "only one page")
+
+
+home()
+time.sleep(2)
+names = [t for t, x, y in texts() if y > 1500 and "•" not in t and t != "Talk to him"]
+print("under the street:", names, flush=True)
+mover = names[0] if names else "Phone"
+carry(mover, [(1072, 1200, 1.6), (400, 900, .5)], "52-carrying")
+print("after taking", mover, "over the edge:", page(), flush=True)
+if page() != "Page 2 of 2" or mover not in [t for t, x, y in texts()]:
+    problems.append("no new page")
+shot("53-second-page")
+sh("input swipe 200 1200 900 1200 200")
+time.sleep(1.5)
+if page() != "Page 1 of 2" or mover in [t for t, x, y in texts() if y > 1500]:
+    problems.append("swipe back to the first page")
+shot("54-first-page-with-dots")
+# the drawer still opens with a swipe up, on both pages, and a second app comes from it
+sh("input swipe 900 1200 200 1200 200")
+time.sleep(1.5)
+sh("input swipe 540 1900 540 600 250")
+time.sleep(1.5)
+want("Search apps")
+extra = next((t for t, x, y in texts() if 700 < y < 1700 and t not in names and len(t) > 3), None)
+if extra:
+    carry(extra, [(800, 1300, .6)])
+    print("from all apps:", extra, page(), flush=True)
+    if page() != "Page 2 of 2" or extra not in [t for t, x, y in texts()]:
+        problems.append("an app from the drawer")
+    shot("55-two-apps")
+    # it is all there after the app was closed
+    sh(f"am force-stop {PKG}")
+    home()
+    time.sleep(5)
+    sh("input swipe 900 1200 200 1200 200")
+    time.sleep(1.5)
+    now = [t for t, x, y in texts()]
+    if mover not in now or extra not in now:
+        problems.append("the pages were not kept")
+    # dropped at the top it leaves the home screen, but stays installed
+    carry(extra, [(540, 150, .5)], "56-taking-off")
+    if extra in [t for t, x, y in texts()]:
+        problems.append("an app was not taken off")
+# taken back to the street, its page goes away
+carry(mover, [(8, 1200, 1.6), (150, 1900, .5)])
+print("back under the street:", page(), [t for t, x, y in texts() if y > 1500], flush=True)
+if page() != "only one page" or mover not in [t for t, x, y in texts() if y > 1500]:
+    problems.append("the way back")
+shot("57-back")
+home()
+time.sleep(2)
+
 print("--- the voices")
 if settings("Phone’s voices"):
     find("Akka", 60)  # it listens to each voice once
