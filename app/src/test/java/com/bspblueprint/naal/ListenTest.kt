@@ -50,7 +50,7 @@ class ListenTest {
         // as the model really heard them
         for ((heard, meant) in listOf("ஒரு குரல் சொல்லுங்க" to "குறள்", "ராக காலம் எப்போ" to "ராகு", "குளிக்கை நேரம் என்ன" to "குளிகை", "கைப்பூசம் எப்போது" to "தைப்பூசம்", "இப்போ மோநே என்ன" to "மணி", "தீபாவளி என்ன்றைக்கு" to "தீபாவளி"))
             assertTrue("$heard -> ${near.best(heard)}", near.best(heard).let { meant in it.first && it.second >= Near.LIKELY })
-        for (other in listOf("தண்ணீர் குடிச்சிட்டேன்", "கேமராவை திற")) assertTrue("$other -> ${near.best(other)}", near.best(other).second < Near.LIKELY)
+        for (other in listOf("சாப்பிட்டு முடிச்சிட்டேன்", "கேமராவை திற", "அம்மாவுக்கு போன் பண்ணு")) assertTrue("$other -> ${near.best(other)}", near.best(other).second < Near.LIKELY)
     }
 
     @Test fun `the answer fits what was meant`() {
@@ -59,6 +59,6 @@ class ListenTest {
         assertEquals("குளிகை", brain.answer("குளிக்கை நேரம் என்ன", now, true).title)
         assertEquals("ராகு காலம்", brain.answer("லாக காலம் எப்போ", now, true).title)
         assertEquals("மாட்டுப் பொங்கல்", brain.answer("மாட்டு பொங்கல் எப்போது", now, true).title)
-        assertFalse(brain.answer("கேமராவை திற", now, true).understood)
+        assertFalse(brain.answer("நீ ரொம்ப அழகா இருக்க", now, true).understood)
     }
 }

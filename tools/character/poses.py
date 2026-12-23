@@ -104,3 +104,59 @@ clip(17,'shrug')(lambda k:(mix(STAND,dict(STAND,hl=(.27,-.13,.12),hr=(-.27,-.13,
 TS=dict(STICK,yaw=-Y,head=(3,-3,-2));AS=dict(FSTAND,yaw=-Y,head=(2,-4,-3))
 clip(1,'tstand',THATHA)(lambda k:(TS,stick));clip(24,'ttalk',THATHA)(lambda k:(talkp(dict(TS,**TALKH),k*23/24,12),stick));clip(20,'twalk',THATHA)(lambda k:(walk(k*.95,-74,dict(STICK),S=.17,lift=.03,stickp=True),stick))
 clip(1,'astand',AKKA)(lambda k:(AS,None));clip(24,'atalk',AKKA)(lambda k:(talkp(dict(AS,**TALKH),k*23/24,12),None));clip(20,'awalk',AKKA)(lambda k:(walk(k*.95,-74,None,S=.2,lift=.035),None))
+# ---------- moods: more of what they feel ----------
+def there(n,name,who=None):
+    """only the way into the mood is drawn; the app plays it back again for the way out"""
+    def d(f):CLIPS[name]=(n,who or BOY,lambda k:f(k*.5));return f
+    return d
+def hold(k,p,q,wob=None,a=.22,z=.8):
+    """from pose p into q, a while there with a small movement, and back"""
+    r=mix(p,q,ez(k/a)*ez((1-k)/(1-z)));e=ez((k-a)/.08)*ez((z-k)/.08);return add(r,**{n:tuple(x*e for x in v) if hasattr(v,'__len__') else v*e for n,v in wob(k).items()}) if wob else r
+def shake(k,n=5,h=.012):s=sin(2*pi*n*k);return dict(hip=(0,0,h*abs(s)),head=(3*s,0,2*s),lean=1.5*s)
+def laughp(B,**k):return dict(B,blink=1,smile=1,open=.85,brow=.6,head=(-13,2,5),**k)
+there(14,'laugh')(lambda k:(hold(k,STAND,laughp(STAND,hl=(.07,-.17,.1),hr=(-.08,-.17,.08),el=(.9,.3,-.4),er=(-.9,.3,-.4),grip=(.35,.35),lean=-3),shake),None))
+there(14,'laughsit')(lambda k:(hold(k,SIT,laughp(SIT),shake),None))
+THINK=dict(STAND,hr=(-.045,-.215,.29),er=(-.8,.1,-.7),hl=(-.05,-.17,.07),el=(.9,.4,-.3),grip=(.3,.8),head=(-7,14,9),look=(7,7),brow=.8,smile=.15)
+there(14,'think')(lambda k:(hold(k,STAND,THINK,lambda k:dict(head=(0,5*sin(2*pi*k*1.5),3*sin(2*pi*k*1.5)),look=(-9*max(0,sin(2*pi*(k-.35)*1.5)),0))),None))
+WOW=dict(STAND,hl=(.13,-.16,.37),hr=(-.13,-.16,.37),el=(.9,.1,-.5),er=(-.9,.1,-.5),pl=(80,0),pr=(80,0),grip=(.08,.08),open=.95,smile=-.25,brow=1.6,head=(-6,2,0),lean=-3)
+there(12,'wow')(lambda k:(add(hold(k,STAND,WOW,None,.14,.8),hip=(0,0,.045*sin(pi*min(1,k/.2))),fl=(0,0,.045*sin(pi*min(1,k/.2))),fr=(0,0,.045*sin(pi*min(1,k/.2)))),None))
+WOWS=dict(SIT,hl=(.13,-.16,.37),hr=(-.13,-.16,.37),el=(.9,.1,-.5),er=(-.9,.1,-.5),pl=(80,0),pr=(80,0),grip=(.08,.08),open=.95,smile=-.25,brow=1.6,head=(-6,2,0))
+there(12,'wowsit')(lambda k:(hold(k,SIT,WOWS,None,.14,.8),None))
+OKP=dict(STAND,hr=(-.2,-.25,.24),er=(-.9,.3,-.5),pr=(-90,0),grip=(.25,.95),wink=1,smile=1,open=.3,brow=.7,head=(4,4,-9))
+there(12,'okay')(lambda k:(hold(k,STAND,OKP,lambda k:dict(hr=(0,0,.02*sin(2*pi*k*2)),head=(5*sin(2*pi*k*2),0,0))),None))
+SHY=dict(STAND,hr=(-.12,.02,.44),er=(-1,-.1,.4),hl=(.03,-.15,-.05),el=(.8,.4,-.4),grip=(.4,.3),head=(11,-9,-11),look=(5,-7),blink=.35,smile=.95,brow=.5,side=4)
+there(13,'shy')(lambda k:(hold(k,STAND,SHY,lambda k:dict(yaw=7*sin(2*pi*k*2),head=(0,0,3*sin(2*pi*k*2)))),None))
+PROUD=dict(STAND,hl=(.17,-.03,.04),hr=(-.17,-.03,.04),el=(1,.35,.1),er=(-1,.35,.1),grip=(.75,.75),head=(-9,-4,0),smile=1,lean=-4,brow=.4)
+there(12,'proud')(lambda k:(hold(k,STAND,PROUD,lambda k:dict(head=(3*sin(2*pi*k*2),0,0),hip=(0,0,.006*sin(2*pi*k*2)))),None))
+PUFF=dict(STAND,hl=(.05,-.17,.1),hr=(-.06,-.18,.12),el=(.9,.3,-.4),er=(-.9,.3,-.4),grip=(.7,.7),head=(6,-20,3),sad=.55,look=(-6,0),brow=-.7,yaw=Y-14)
+there(12,'sulk')(lambda k:(hold(k,STAND,PUFF,lambda k:dict(head=(0,3*sin(2*pi*k*2),0))),None))
+POINT=dict(STAND,hr=(-.31,-.15,.45),er=(-.8,.3,-.8),pr=(60,0),grip=(.25,.4),head=(-15,-7,4),look=(-5,9),open=.5,smile=.8,brow=1.2)
+there(12,'point')(lambda k:(hold(k,STAND,POINT,lambda k:dict(hr=(0,0,.025*sin(2*pi*k*3)))),None))
+POINTS=dict(SIT,hr=(-.31,-.15,.45),er=(-.8,.3,-.8),pr=(60,0),grip=(.35,.4),head=(-15,-7,4),look=(-5,9),open=.5,smile=.8,brow=1.2)
+there(12,'pointsit')(lambda k:(hold(k,SIT,POINTS,lambda k:dict(hr=(0,0,.025*sin(2*pi*k*3)))),None))
+def clapp(k):
+    k=k*15/16;c=abs(cos(2*pi*k));return add(dict(STAND,hl=(.035,-.24,.2),hr=(-.035,-.24,.2),el=(.9,.2,-.5),er=(-.9,.2,-.5),pl=(90,0),pr=(90,0),grip=(.05,.05),smile=1,open=.6,brow=.6),hl=(.085*c,0,0),hr=(-.085*c,0,0),head=(0,0,6*sin(2*pi*k)),hip=(0,0,-.008*c))
+clip(16,'clap')(lambda k:(clapp(k),None))
+def singp(k):
+    k=k*31/32;w=sin(2*pi*k);m=[.55,.8,.35,.7,.9,.6,.25,.75,.85,.4,.65,.95,.5,.3,.8,.6][int(k*16)%16]
+    return dict(STAND,hr=(-.05,-.23,.27),er=(-.9,.2,-.6),grip=(.15,.95),hl=(.25,-.14,.2+.07*w),el=(.8,.3,-.7),pl=(40,0),head=(-9,6*w,8*w),side=-5*w,hip=(.018*w,0,.452),open=m,smile=.8,brow=.7,blink=1 if .3<k<.62 else 0,yaw=Y+7*w)
+def mic(q):
+    g=q['_hr'][2];tube([g+V((0,-.004,-.03)),g+V((.004,-.012,.05))],[.011,.013],'wood');ball(g+V((.006,-.016,.07)),(.024,.024,.026),'iris')
+clip(32,'sing')(lambda k:(singp(k),mic))
+def nodoff(k):
+    a=.5-.5*cos(2*pi*k);return add(dict(SIT,blink=1,smile=.25,open=.12*a),head=(8+14*a,0,5+4*a),lean=2+4*a)
+there(16,'doze')(lambda k:(nodoff(k),None))
+# thatha
+def tl(k):s=sin(2*pi*k*5);return dict(hip=(0,0,.006*abs(s)),head=(3*s,0,1.5*s))
+there(13,'tlaugh',THATHA)(lambda k:(hold(k,TS,dict(TS,blink=1,smile=1,open=.7,brow=.6,head=(-9,-3,4),hl=(.08,-.17,.08),el=(.9,.3,-.4),grip=(.35,.8)),tl),stick))
+TT=dict(TS,hl=(.045,-.215,.29),el=(.8,.1,-.7),grip=(.55,.8),head=(5,-12,-7),look=(-6,6),brow=.7,smile=.35)
+there(14,'tthink',THATHA)(lambda k:(hold(k,TS,TT,lambda k:dict(hl=(0,0,-.02*sin(2*pi*k*3)),head=(2*sin(2*pi*k*2),0,0))),stick))
+TBL=dict(TS,hl=(.31,-.2,.33),el=(.7,.3,-.9),pl=(-90,0),grip=(.03,.8),head=(7,-3,-3),smile=1,brow=.4,blink=.25)
+there(12,'tbless',THATHA)(lambda k:(hold(k,TS,TBL,lambda k:dict(hl=(0,0,.018*sin(2*pi*k*2)))),stick))
+there(12,'twow',THATHA)(lambda k:(hold(k,TS,dict(TS,hl=(.12,-.16,.35),el=(.9,.1,-.5),pl=(80,0),grip=(.1,.8),open=.8,smile=-.1,brow=1.5,head=(-6,-3,0)),None,.16,.8),stick))
+# akka
+there(12,'alaugh',AKKA)(lambda k:(hold(k,AS,dict(AS,hr=(-.03,-.215,.33),er=(-.8,.1,-.7),grip=(.25,.1),pr=(-20,0),blink=1,smile=1,open=.35,brow=.5,head=(7,-7,-8)),lambda k:dict(head=(3*sin(2*pi*k*4),0,0),hip=(0,0,.005*abs(sin(2*pi*k*4))))),None))
+there(13,'athink',AKKA)(lambda k:(hold(k,AS,dict(AS,hr=(-.045,-.21,.29),er=(-.8,.1,-.7),hl=(-.04,-.17,.08),el=(.9,.4,-.3),grip=(.3,.75),head=(-6,-13,-8),look=(-7,7),brow=.8,smile=.2),lambda k:dict(head=(0,3*sin(2*pi*k*2),0))),None))
+NAM=dict(AS,hl=(.05,-.2,.17),hr=(-.05,-.2,.17),el=(.75,.3,-.9),er=(-.75,.3,-.9),pl=(90,0),pr=(90,0),grip=(.02,.02),head=(13,-3,-2),smile=1,blink=.6)
+there(12,'anamaste',AKKA)(lambda k:(hold(k,AS,NAM,lambda k:dict(head=(3*sin(2*pi*k),0,0))),None))
+there(12,'awow',AKKA)(lambda k:(hold(k,AS,dict(AS,hr=(-.1,-.18,.36),er=(-.9,.1,-.5),pr=(80,0),grip=(.2,.08),open=.8,smile=-.1,brow=1.5,head=(-6,-3,0)),None,.16,.8),None))

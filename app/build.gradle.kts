@@ -21,6 +21,8 @@ android {
         versionCode = build
         versionName = "1.0.$build"
         buildConfigField("String", "REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "bspblueprint/naal_launcher"}\"")
+        // the test phone can ask him things without speaking; a release can't be asked this way
+        buildConfigField("boolean", "TRY", "${System.getenv("NAAL_TEST_PHONE") == "true"}")
         resourceConfigurations += listOf("en", "ta")
         // phones are arm64; the test phone on GitHub is x86_64 and only gets its part in test builds
         ndk { abiFilters += if (System.getenv("NAAL_TEST_PHONE") == "true") listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }

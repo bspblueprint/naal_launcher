@@ -36,6 +36,8 @@ class Store(context: Context) {
     var names by text("names", "both")
     /** The black theme, in place of the colors of the Tamil month. */
     var black by flag("black", false)
+    /** Whether the app list has said where Naal's settings are now. */
+    var settingsTold by flag("settingsTold", false)
     var wordOfDay by flag("word", false)
 
     /** Open the screen saver when the charger is plugged in on the home screen. */
@@ -58,6 +60,11 @@ class Store(context: Context) {
     private fun voiceKey(who: Who, tamil: Boolean) = if (tamil) "$who-ta" else "$who-false"
     fun voiceOf(who: Who, tamil: Boolean): String? = voices[voiceKey(who, tamil)]
     fun setVoice(who: Who, tamil: Boolean, name: String?) { voices = if (name == null) voices - voiceKey(who, tamil) else voices + (voiceKey(who, tamil) to name) }
+
+    /** He says which app a notification came from. */
+    var bell by flag("bell", false)
+    /** The phone's question about contacts and calls has been asked. */
+    var callAsked by flag("callAsked", false)
 
     /** How often he does something by himself, in minutes. */
     var actEvery by number("actEvery", 60)

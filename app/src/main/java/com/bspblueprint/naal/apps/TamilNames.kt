@@ -275,6 +275,9 @@ object TamilNames {
     private val byPackage = mapOf("com.android.settings" to "அமைப்புகள்", "com.whatsapp" to "வாட்ஸ்அப்", "com.google.android.youtube" to "யூடியூப்", "com.android.vending" to "ப்ளே ஸ்டோர்")
     private val space = Regex("\\s+")
 
+    /** Every name in the list; the boy has a recording of each. */
+    val names: Collection<String> get() = byLabel.values.toSet()
+
     fun isTamil(s: String) = s.any { it in '\u0B80'..'\u0BFF' }
 
     fun of(label: String, pkg: String): String? = byLabel[label.trim().lowercase(Locale.ROOT).replace(space, " ")] ?: byPackage[pkg]

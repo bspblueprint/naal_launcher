@@ -10,6 +10,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bspblueprint.naal.talk.Brain
 import com.bspblueprint.naal.talk.Mel
 import com.bspblueprint.naal.talk.Kurals
+import com.bspblueprint.naal.talk.Phone
+import com.bspblueprint.naal.talk.Reply
 import com.bspblueprint.naal.talk.Stories
 import com.bspblueprint.naal.talk.Sentence
 import com.bspblueprint.naal.talk.TamilModel
@@ -34,8 +36,20 @@ class TamilListeningTest {
         "திருக்குறள் சொல்லு" to "குறள்", "ஒரு குறள் சொல்லுங்க" to "குறள்", "நல்ல நேரம் எப்போது" to "நல்ல நேரம்", "ராகு காலம் எப்போ" to "ராகு காலம்",
         "எமகண்டம் எப்போது" to "எமகண்டம்", "குளிகை நேரம் என்ன" to "குளிகை", "அமாவாசை என்றைக்கு" to "அமாவாசை", "பௌர்ணமி எப்போது" to "பௌர்ணமி",
         "தைப்பூசம் எப்போது" to "தைப்பூசம்", "பொங்கல் எப்போ வருது" to "தைப்பொங்கல்", "தீபாவளி என்றைக்கு" to "தீபாவளி", "வணக்கம்" to "வணக்கம்!",
-        "தண்ணீர் குடிச்சிட்டேன்" to "புரியவில்லை", "கேமராவை திற" to "புரியவில்லை",
+        "தண்ணீர் குடிச்சிட்டேன்" to "சூப்பர்!", "என் செருப்பு எங்கே" to "புரியவில்லை",
     )
+
+    /** What he is asked to do. What he heard must have him do the same as the words themselves. */
+    private val commands = listOf(
+        "கேமராவை திற", "யூடியூப் திற", "ரவிக்கு கால் பண்ணு", "டார்ச் ஆன் பண்ணு", "சத்தம் கூட்டு", "காலை ஆறு மணிக்கு எழுப்பு", "பத்து நிமிடம் டைமர்",
+        "பேட்டரி எவ்வளவு", "நூறு கூட்டல் ஐம்பது", "காலண்டர் காட்டு", "கருப்பு தீம் போடு", "டான்ஸ் ஆடு", "ஒரு பாட்டு பாடு", "விடுகதை சொல்லு",
+    )
+    private val phone = object : Phone {
+        override fun apps() = listOf("cam" to listOf("Camera", "படக்கருவி"), "yt" to listOf("YouTube", "யூடியூப்"), "wa" to listOf("WhatsApp", "வாட்ஸ்அப்"), "map" to listOf("Maps", "வரைபடம்"), "set" to listOf("Settings", "அமைப்புகள்"))
+        override fun people() = listOf("Amma" to "1", "Ravi" to "2", "Raghu" to "3")
+        override fun battery() = 50 to false
+    }
+    private fun Reply.done() = listOf(act, choices.map { it.second }, after, if (after == null && act == null && choices.isEmpty()) title else null)
 
     private fun wav(f: File): FloatArray {
         val b = f.readBytes()
@@ -56,11 +70,12 @@ class TamilListeningTest {
         val voices = tts.voices.filter { it.locale.language == "ta" && !it.name.endsWith("-language") }.sortedBy { it.name }
         assertTrue("this phone has no Tamil voice", voices.isNotEmpty())
         val brain = Brain({ Stories.load(context) }) { Kurals.load(context) }
+        val doing = Brain({ Stories.load(context) }, phone) { Kurals.load(context) }
         val now = LocalDateTime.of(2026, 12, 23, 8, 5)
         var right = 0
         var wrong = 0
         val first = Debug.getPss()
-        for (v in voices) for ((ask, want) in questions) {
+        for (v in voices) for ((ask, want) in questions + commands.map { it to null }) {
             val f = File(context.cacheDir, "ask.wav").also { it.delete() }
             val said = CountDownLatch(1)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -79,13 +94,13 @@ class TamilListeningTest {
             var at = 0
             while (at + Sentence.PIECE <= all.size && s.state != Sentence.State.DONE) { s.add(ShortArray(Sentence.PIECE) { (all[at + it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }); at += Sentence.PIECE }
             val words = runBlocking { TamilModel.words(context, s.sound()) }
-            val r = brain.answer(words, now, true)
-            val ok = r.title.startsWith(want)
+            val r = (if (want == null) doing else brain).answer(words, now, true)
+            val ok = if (want == null) r.done() == doing.answer(ask, now, true).done() else r.title.startsWith(want)
             if (ok) right++ else if (r.understood) wrong++
-            Log.i("Listening", "${if (ok) "ok   " else "WRONG"} ${v.name}: $ask -> $words -> ${r.title}")
+            Log.i("Listening", "${if (ok) "ok   " else "WRONG"} ${v.name}: $ask -> $words -> ${r.act ?: r.title}")
         }
-        Log.i("Listening", "RESULT right $right, answered something else $wrong, of ${voices.size * questions.size}; memory before ${first / 1024} MB, with the model ${Debug.getPss() / 1024} MB")
-        assertTrue("$right right", right >= voices.size * questions.size * 85 / 100)
-        assertTrue("$wrong wrong", wrong <= voices.size * questions.size * 5 / 100)
+        Log.i("Listening", "RESULT right $right, answered something else $wrong, of ${voices.size * (questions.size + commands.size)}; memory before ${first / 1024} MB, with the model ${Debug.getPss() / 1024} MB")
+        assertTrue("$right right", right >= voices.size * (questions.size + commands.size) * 85 / 100)
+        assertTrue("$wrong wrong", wrong <= voices.size * (questions.size + commands.size) * 5 / 100)
     }
 }
