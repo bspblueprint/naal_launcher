@@ -16,13 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,7 +39,6 @@ import com.bspblueprint.naal.ui.Baloo
 import com.bspblueprint.naal.ui.Picture
 import com.bspblueprint.naal.ui.Txt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -53,25 +49,15 @@ private val gold = Color(0xFFFFD36E)
 
 /**
  * The screen saver: the time, the Tamil date and the street for this hour, on black. Everything moves a little each minute, so nothing
- * stays long in one place on the screen, and the boy does a small thing every few minutes. He never speaks and never listens here.
+ * stays long in one place on the screen. The boy does a small thing every few seconds, and the street has some life around him: see [Life].
+ * He never speaks and never listens here.
  */
 @Composable
 fun Saver(store: Store, frames: Frames, painter: ScenePainter, voice: Voice, ear: Ear) {
     val scope = rememberCoroutineScope()
     val stage = remember { Stage(scope, store, frames, voice, ear, Brain { error("the screen saver answers nothing") }) }
     val now by produceState(LocalDateTime.now()) { while (true) { delay(60_000 - System.currentTimeMillis() % 60_000 + 30); value = LocalDateTime.now() } }
-    DisposableEffect(Unit) { onDispose { stage.hidden() } }
-    var begun by remember { mutableStateOf(false) }
-    LaunchedEffect(now.minute) {
-        stage.saver(begun && now.minute % 3 == 0)
-        if (!begun) {
-            // the first small thing comes as soon as the street is there
-            begun = true
-            withTimeoutOrNull(8000) { while (!stage.streetReady) delay(100) }
-            delay(1200)
-            stage.saver(true)
-        }
-    }
+    DisposableEffect(Unit) { stage.saver(); onDispose { stage.hidden() } }
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
             val wide = maxWidth > maxHeight
@@ -83,7 +69,10 @@ fun Saver(store: Store, frames: Frames, painter: ScenePainter, voice: Voice, ear
             val y by animateDpAsState(if (wide) (step % 4 * 4 - 6).dp else free * (.15f + .7f * kotlin.math.abs(step - 10) / 10f), tween(4000), label = "y")
             val date = now.toLocalDate()
             val words = @Composable { m: Modifier -> Words(now, m) }
-            val street = @Composable { m: Modifier -> Box(m) { Picture(date, TamilCalendar.part(now.hour), null, stage, frames, painter, true, {}, {}, Modifier.fillMaxSize()) } }
+            val street = @Composable { m: Modifier -> Box(m) {
+                Picture(date, TamilCalendar.part(now.hour), null, stage, frames, painter, true, {}, {}, Modifier.fillMaxSize())
+                Life(date, TamilCalendar.part(now.hour), Modifier.fillMaxSize())
+            } }
             if (wide) Row(Modifier.fillMaxSize().offset(x, y).padding(24.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) { words(Modifier.weight(.4f)); street(Modifier.weight(.6f).height(picture)) }
             else Column(Modifier.fillMaxWidth().offset(x, y)) { words(Modifier.fillMaxWidth().padding(28.dp, 24.dp, 28.dp, 18.dp)); street(Modifier.fillMaxWidth().height(picture)) }
         }
