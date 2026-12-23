@@ -370,6 +370,16 @@ if settings("Picture on the lock screen"):
     tap("Picture on the lock screen")
     changed("2026-12-23-1")
     time.sleep(25)  # the next one is painted meanwhile
+    sets = lambda: int(sh("logcat -d -s Naal | grep -c 'picture set'").strip() or 0)
+    before = sets()
+    if settings("Put it up again"):
+        shot("49-lock-status")
+        tap("Put it up again")
+        time.sleep(12)
+        print("put up again:", before, "to", sets(), flush=True)
+        if sets() == before:
+            problems.append("lock screen picture not put up again")
+    home()
     locked("49-lock-morning")
     # later, with another app open, the alarm has to change it
     sh("am start -a android.settings.SETTINGS")

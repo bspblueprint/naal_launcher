@@ -20,6 +20,10 @@ import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asAndroidColorFilter
 import androidx.compose.ui.graphics.toArgb
@@ -38,6 +42,8 @@ import com.bspblueprint.naal.ui.daylight
 import com.bspblueprint.naal.ui.lookOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -69,6 +75,40 @@ object LockPicture {
     fun nextChange(now: LocalDateTime): LocalDateTime =
         hours.map { now.toLocalDate().atTime(it, 0) }.firstOrNull { it > now } ?: now.toLocalDate().plusDays(1).atStartOfDay()
 
+    // it outlives the home screen: someone who only glances at it still gets the new picture
+    private val own = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** True while a picture is being made. */
+    var working by mutableStateOf(false); private set
+
+    /** Brings the lock screen up to date and paints the next picture ahead. */
+    fun update(context: Context, store: Store) {
+        val app = context.applicationContext
+        own.launch {
+            if (refresh(app, store) == Result.REFUSED) {
+                store.lockPicture = false
+                Toast.makeText(app, "This phone didn’t let Naal change the lock screen picture.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            delay(5000)
+            prepare(app, store)
+        }
+    }
+
+    /** Puts the picture up again, even if Naal believes it is there. */
+    fun again(context: Context, store: Store) { store.lockShown = ""; update(context, store) }
+
+    /** What the settings say about the picture: up to date, on its way, or taken down by the phone or another app. */
+    enum class Status { UP, COMING, TAKEN }
+
+    fun status(context: Context, store: Store): Status = when {
+        store.lockShown != key(LocalDateTime.now(), store) -> Status.COMING
+        WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_LOCK) != store.lockId -> Status.TAKEN
+        else -> Status.UP
+    }
+
+    private fun key(now: LocalDateTime, store: Store) = "$VERSION-${now.toLocalDate()}-${TamilCalendar.part(now.hour)}-${store.black}"
+
     /** The next street is painted while the home screen is open, so that in the background only the finished picture has to be put up. */
     private var painted = ""
     suspend fun prepare(context: Context, store: Store) {
@@ -93,19 +133,27 @@ object LockPicture {
         val now = LocalDateTime.now()
         plan(app, now)
         val part = TamilCalendar.part(now.hour)
-        val key = "$VERSION-${now.toLocalDate()}-$part-${store.black}"
+        val key = key(now, store)
         if (store.lockShown == key) return Result.DONE
         val wallpapers = WallpaperManager.getInstance(app)
         if (!wallpapers.isWallpaperSupported || !wallpapers.isSetWallpaperAllowed) return Result.REFUSED
         val (w, h) = size(app)
+        working = true
+        try { put(app, store, wallpapers, now, part, key, w, h) } finally { working = false }
+    }
+
+    private suspend fun put(app: Context, store: Store, wallpapers: WallpaperManager, now: LocalDateTime, part: Int, key: String, w: Int, h: Int): Result {
         val scene = ScenePainter(app).get(now.toLocalDate(), part, scale(w to h))
         if (scene == null) { Log.w("Naal", "lock screen picture not painted in time: $key"); return Result.LATER }
-        withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.Default) {
             runCatching {
                 val picture = draw(app, scene, store.black, w, h)
                 val file = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 94, it) }.toByteArray()
                 picture.recycle()
-                store.lockId = wallpapers.setStream(ByteArrayInputStream(file), null, false, WallpaperManager.FLAG_LOCK)
+                val id = wallpapers.setStream(ByteArrayInputStream(file), null, false, WallpaperManager.FLAG_LOCK)
+                check(id != 0) { "Android took no picture" }
+                store.lockId = id
+                store.lockSetAt = System.currentTimeMillis()
                 store.lockShown = key
                 Log.d("Naal", "lock screen picture set: $key")
             }.fold({ Result.DONE }, { Log.w("Naal", "the lock screen picture was refused", it); Result.REFUSED })
