@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -81,7 +82,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     private fun start(r: Release? = null, block: suspend () -> Unit) {
         job?.cancel()
         job = scope.launch {
-            try { block() } catch (e: IOException) { state = UpdateState.Problem("Couldn’t reach GitHub. Check the internet and try again.", r) } catch (e: org.json.JSONException) { state = UpdateState.Problem("GitHub’s answer couldn’t be read. Try again later.", r) }
+            try { block() } catch (e: IOException) { Log.w("Naal", "no answer from GitHub", e); state = UpdateState.Problem("Couldn’t reach GitHub. Check the internet and try again.", r) } catch (e: org.json.JSONException) { state = UpdateState.Problem("GitHub’s answer couldn’t be read. Try again later.", r) }
         }
     }
 
