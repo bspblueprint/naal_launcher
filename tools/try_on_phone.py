@@ -139,6 +139,15 @@ if tap("Naal settings"):
     time.sleep(1)
     shot("18-large-settings-more")
 home()
+sh("wm density 480; settings put system font_scale 1.15")  # a Realme X with its usual display size
+time.sleep(4)
+home()
+time.sleep(3)
+shot("19-realme-home")
+sh("input swipe 540 2000 540 700 250")
+time.sleep(1.5)
+shot("19-realme-apps")
+home()
 sh("wm density reset; settings put system font_scale 1.0")
 time.sleep(4)
 
