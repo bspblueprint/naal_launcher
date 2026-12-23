@@ -33,4 +33,4 @@ fun CloseIcon(color: Color, modifier: Modifier) = LineIcon("M6 6l12 12M18 6l-12 
 fun ArrowIcon(right: Boolean, color: Color, modifier: Modifier) = LineIcon(if (right) "M9 5l7 7l-7 7" else "M15 5l-7 7l7 7", color, modifier)
 
 @Composable
-fun SettingsIcon(color: Color, modifier: Modifier) = LineIcon("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", color, modifier)
+fun DrawnIcon(path: String, color: Color, modifier: Modifier) = LineIcon(path, color, modifier)

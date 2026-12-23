@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -21,16 +20,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** The top of a panel: its name in both languages, which gets smaller when space is short, and round buttons that keep their size. */
+/** The top of a panel: its name in both languages, which gets smaller when space is short. [onBack] puts an arrow before it, [onClose] a cross after it. */
 @Composable
-fun Heading(ta: String, en: String, ink: Color, onClose: () -> Unit, modifier: Modifier = Modifier, buttons: @Composable RowScope.() -> Unit = {}) =
+fun Heading(ta: String, en: String, ink: Color, onClose: (() -> Unit)?, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) =
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        if (onBack != null) Round("Back", onBack) { ArrowIcon(false, ink, Modifier.size(22.dp)) }
         Column(Modifier.weight(1f)) {
             Fit(ta, 24f, ink, weight = FontWeight.W700, family = Baloo, line = 1.2f)
             Fit(en, 18f, ink, weight = FontWeight.W700, family = Baloo, line = 1.2f)
         }
-        buttons()
-        Round("Close", onClose) { CloseIcon(ink, Modifier.size(22.dp)) }
+        if (onClose != null) Round("Close", onClose) { CloseIcon(ink, Modifier.size(22.dp)) }
     }
 
 @Composable

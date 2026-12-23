@@ -53,12 +53,12 @@ private val Look.holiday get() = if (css(button).luminance() < .3f) Color(0xFFFF
 
 /** The page left of the street, a whole Tamil month: the Tamil dates large, the English dates small, and the days that matter marked. Tap a day for its details. */
 @Composable
-fun MonthPage(look: Look, today: LocalDate, start: LocalDate, ready: Boolean, showing: Boolean, bottom: Dp, onClose: () -> Unit) {
+fun MonthPage(look: Look, today: LocalDate, start: LocalDate, ready: Boolean, showing: Boolean, bottom: Dp) {
     // once made it stays, so it isn't worked out again at each swipe
     var made by remember { mutableStateOf(false) }
     if (ready) made = true
     Column(Modifier.fillMaxSize().background(css(look.panel)).navigationBarsPadding().padding(horizontal = 16.dp)) {
-        Heading("தமிழ் மாத நாட்காட்டி", "Tamil month calendar", css(look.panelText), onClose, Modifier.padding(top = 12.dp, bottom = 12.dp))
+        Heading("தமிழ் மாத நாட்காட்டி", "Tamil month calendar", css(look.panelText), null, Modifier.padding(top = 12.dp, bottom = 12.dp))
         if (made) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottom + 12.dp), Arrangement.spacedBy(12.dp)) { Month(look, today, start, showing) }
     }
 }

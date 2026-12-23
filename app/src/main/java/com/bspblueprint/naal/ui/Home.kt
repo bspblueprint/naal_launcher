@@ -44,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -99,6 +100,7 @@ import com.bspblueprint.naal.Store
 import com.bspblueprint.naal.apps.App
 import com.bspblueprint.naal.apps.Apps
 import com.bspblueprint.naal.apps.Place
+import com.bspblueprint.naal.apps.Seat
 import com.bspblueprint.naal.apps.Tile
 import com.bspblueprint.naal.apps.Widgets
 import com.bspblueprint.naal.calendar.CalendarData
@@ -107,7 +109,10 @@ import com.bspblueprint.naal.calendar.TamilCalendar
 import com.bspblueprint.naal.scene.Scene
 import com.bspblueprint.naal.scene.ScenePainter
 import com.bspblueprint.naal.stage.Frames
+import com.bspblueprint.naal.stage.Perch
 import com.bspblueprint.naal.stage.Stage
+import com.bspblueprint.naal.talk.Act
+import com.bspblueprint.naal.talk.Room
 import com.bspblueprint.naal.update.UpdateState
 import com.bspblueprint.naal.update.Updater
 import java.time.LocalDate
@@ -117,13 +122,14 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 enum class Panel { NONE, WORDS, SETTINGS, WIDGETS }
 
 /** The pages from left to right: the month, the street with the clock and the sheet, and after it the pages of apps. */
 private const val MONTH = 0
-private const val STREET = 1
+private const val STREET = Stage.STREET
 private const val APPS = 2
 private enum class Drag { NONE, DRAWER, TEAR }
 
@@ -131,7 +137,7 @@ private enum class Drag { NONE, DRAWER, TEAR }
 @Composable
 fun Home(
     store: Store, apps: Apps, widgets: Widgets, updater: Updater, stage: Stage, frames: Frames, painter: ScenePainter, now: LocalDateTime, resumed: Boolean,
-    homePressed: Flow<Unit>, onSay: (String) -> Unit, onBoy: () -> Unit,
+    homePressed: Flow<Unit>, settingsAsked: MutableSharedFlow<Unit>, onSay: (String) -> Unit, onBoy: () -> Unit, onAct: suspend (Act) -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
     val today = now.toLocalDate()
@@ -162,9 +168,21 @@ fun Home(
     fun closeAll() { panel = Panel.NONE; slide(0f); ahead = 0; hands.menu = null; hands.sizing = null; if (pager.currentPage != STREET) scope.launch { pager.animateScrollToPage(STREET) } }
 
     LaunchedEffect(Unit) { homePressed.collect { closeAll() } }
+    LaunchedEffect(Unit) { settingsAsked.collect { panel = Panel.SETTINGS; settingsAsked.resetReplayCache() } }
     LaunchedEffect(pager.settledPage) { hands.sizing = null }
-    val showing = resumed && panel == Panel.NONE && drawer.value < .02f && pager.settledPage == STREET
-    LaunchedEffect(showing) { if (showing) stage.shown() else stage.hidden() }
+    // he comes along to every page
+    val showing = resumed && panel == Panel.NONE && drawer.value < .02f
+    LaunchedEffect(showing, pager.settledPage) { if (showing) stage.shown(pager.settledPage) else stage.hidden() }
+    LaunchedEffect(Unit) {
+        stage.act = { a ->
+            when (a) {
+                // these end what he is doing, so they don't wait for him
+                is Act.Go -> { when (a.to) { Room.CALENDAR -> scope.launch { pager.animateScrollToPage(MONTH) }; Room.PAGES -> scope.launch { pager.animateScrollToPage(APPS) }; Room.APPS -> slide(1f); Room.SETTINGS -> panel = Panel.SETTINGS }; true }
+                is Act.Black -> { store.black = a.on; true }
+                else -> onAct(a)
+            }
+        }
+    }
     val view = LocalView.current
     DisposableEffect(stage.telling) {
         view.keepScreenOn = stage.telling // a story lasts longer than the screen would
@@ -197,11 +215,16 @@ fun Home(
     }
 
     val context = LocalContext.current
+    /** Where an empty spot was held, which opens the menu of the home screen. */
+    var held by remember { mutableStateOf<Offset?>(null) }
+    val hold = { if (hands.carry == null) held = hands.finger }
     fun tell(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
     fun add(app: App) {
         store.desk = store.desk.add(app.key, spots.slots, spots.cells)
         (store.desk.find(app.key) as? Place.Cell)?.let { tell("Added to page ${it.page + 2}") }
     }
+    // Naal's settings no longer have a button up there
+    LaunchedEffect(drawer.value > .98f) { if (drawer.value > .98f && !store.settingsTold) { store.settingsTold = true; tell("Naal’s settings: hold an empty spot on the home screen.") } }
     widgets.placed = { page ->
         if (page == null) tell("This widget couldn’t be added.") else scope.launch { pager.animateScrollToPage(page + APPS) }
     }
@@ -305,7 +328,7 @@ fun Home(
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
                 val short = maxHeight < 720.dp
                 val ink = css(look.ink)
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { hold() }) }) {
                     val carry = hands.carry?.takeIf { it.moved }
                     if (carry != null) Bin(carry.from != Place.Drawer, target == Place.Drawer, look, Modifier.height(if (short) 60.dp else 72.dp).onGloballyPositioned { spots.top = it.boundsInRoot().bottom })
                     else Row(Modifier.fillMaxWidth().height(if (short) 60.dp else 72.dp).padding(start = 18.dp, end = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -325,8 +348,11 @@ fun Home(
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         spots.slots = if (short) 4 else 8
                         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
-                            if (page == MONTH) MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS) { scope.launch { pager.animateScrollToPage(STREET) } }
-                            else if (page >= APPS) AppPage(page - APPS, desk.pages.getOrElse(page - APPS) { emptyMap() }, look, date, apps, widgets, store, hands, spots, target, { panel = Panel.WIDGETS }) { slide(1f) }
+                            if (page == MONTH) Box(Modifier.fillMaxSize()) {
+                                MonthPage(look, today, date, monthReady || pager.isScrollInProgress, pager.settledPage == MONTH, TAB + DOTS)
+                                Guest(stage, MONTH, FULL, store.black, onBoy)
+                            }
+                            else if (page >= APPS) AppPage(page - APPS, desk.pages.getOrElse(page - APPS) { emptyMap() }, look, date, apps, widgets, store, hands, spots, target, stage, onBoy, hold, { panel = Panel.WIDGETS }) { slide(1f) }
                             else Column(Modifier.fillMaxSize()) {
                                 val card = if (short) 148 else 156
                                 Box(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 10.dp).height((card + if (store.wordOfDay) 128 else 0).dp).onGloballyPositioned { sheetArea = it.boundsInRoot() }) {
@@ -347,7 +373,7 @@ fun Home(
                                 Dock(look, date, scene, apps, store, hands, spots, target)
                             }
                         }
-                        Foot(look, date, pager.currentPage, pager.pageCount, Modifier.align(Alignment.BottomCenter), { scope.launch { pager.animateScrollToPage(it) } }) { slide(1f) }
+                        Foot(look, date, pager.currentPage, pager.pageCount, Modifier.align(Alignment.BottomCenter), { scope.launch { pager.animateScrollToPage(it) } }, { panel = Panel.SETTINGS }) { slide(1f) }
                     }
                 }
             }
@@ -355,7 +381,7 @@ fun Home(
         // the panels follow the phone's text size, up to where four apps still fit side by side
         CompositionLocalProvider(LocalDensity provides Density(plain, min(1.3f, LocalDensity.current.fontScale))) {
         if (drawer.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1 - drawer.value) * size.height }) {
-            Drawer(apps, store, look, hands, ::add, drawer.value > .02f, scroll, { slide(0f) }) { panel = Panel.SETTINGS }
+            Drawer(apps, store, look, hands, ::add, drawer.value > .02f, scroll) { slide(0f) }
         }
         AnimatedVisibility(panel != Panel.NONE, enter = slideInVertically(tween(280)) { it }, exit = slideOutVertically(tween(260)) { it }) {
             // keep showing the same panel while it slides away
@@ -371,6 +397,15 @@ fun Home(
                 else -> SettingsPanel(store, updater, stage.voice, look, now, { stage.next = Stage.Next.WATER; closeAll() }, { panel = Panel.WIDGETS }) { panel = Panel.NONE }
             }
         }
+        }
+        held?.let { p ->
+            Box(Modifier.offset { IntOffset(p.x.roundToInt(), p.y.roundToInt()) }) {
+                DropdownMenu(true, { held = null }) {
+                    DropdownMenuItem({ Txt("Naal settings", 16f, Color.Unspecified) }, { held = null; panel = Panel.SETTINGS })
+                    DropdownMenuItem({ Txt("Add a widget", 16f, Color.Unspecified) }, { held = null; panel = Panel.WIDGETS })
+                    DropdownMenuItem({ Txt("Open all apps", 16f, Color.Unspecified) }, { held = null; slide(1f) })
+                }
+            }
         }
         hands.carry?.takeIf { it.moved }?.let { c ->
             val icon by produceState<ImageBitmap?>(null, c.key) { value = c.app?.let { apps.icon(it) } ?: Tile.of(c.key)?.let { widgets.picture(it.id) } }
@@ -469,7 +504,7 @@ private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: 
 
 /** A page of apps and widgets after the street, on the month's color. Each stays in the spot where it was put. */
 @Composable
-private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, widgets: Widgets, store: Store, hands: Hands, spots: Spots, aim: Place?, onWidget: () -> Unit, onAll: () -> Unit) {
+private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, widgets: Widgets, store: Store, hands: Hands, spots: Spots, aim: Place?, stage: Stage, onBoy: () -> Unit, onHold: () -> Unit, onWidget: () -> Unit, onAll: () -> Unit) {
     val ink = css(look.panelText)
     Box(Modifier.fillMaxSize().background(css(look.panel)).clipToBounds()) {
         Ground(date, null, store.black)
@@ -479,15 +514,7 @@ private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalD
             val w = maxWidth / 4
             val h = maxHeight / rows
             fun spot(cell: Int, across: Int = 1, down: Int = 1) = Modifier.offset(w * (cell % 4), h * (cell / 4)).size(w * across, h * down)
-            var asked by remember { mutableStateOf<Offset?>(null) }
-            // holding a free spot offers what can go there
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { if (hands.carry == null) asked = it }) { hands.sizing = null } })
-            Box(Modifier.offset { asked?.let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } ?: IntOffset.Zero }) {
-                DropdownMenu(asked != null, { asked = null }) {
-                    DropdownMenuItem({ Txt("Add a widget", 16f, Color.Unspecified) }, { asked = null; onWidget() })
-                    DropdownMenuItem({ Txt("Open all apps", 16f, Color.Unspecified) }, { asked = null; onAll() })
-                }
-            }
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onHold() }) { hands.sizing = null } })
             (aim as? Place.Cell)?.takeIf { it.page == page }?.let { a -> hands.carry?.let { Box(spot(a.cell, it.w, it.h).aim(true)) } }
             for ((cell, key) in cells) {
                 val place = Place.Cell(page, cell)
@@ -504,12 +531,57 @@ private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalD
                 }
             }
         }
+        val taken = remember(cells, apps.byKey) {
+            val icons = cells.filterValues { it in apps.byKey }.keys
+            icons to icons + cells.flatMap { (cell, key) -> Tile.of(key)?.let { t -> (0 until t.h).flatMap { y -> (0 until t.w).map { x -> cell + y * 4 + x } } }.orEmpty() }
+        }
+        Guest(stage, page + APPS, taken, store.black, onBoy)
     }
+}
+
+/** No free spot at all: he sits at the bottom. */
+private val FULL = emptySet<Int>() to (0 until 40).toSet()
+
+/** The boy on a page other than the street, in a spot where he covers nothing. [cells] are the spots with an app, and all that are taken. */
+@Composable
+private fun Guest(stage: Stage, page: Int, cells: Pair<Set<Int>, Set<Int>>, black: Boolean, onBoy: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding()) {
+    val wide = maxWidth.value
+    val high = maxHeight.value
+    val grid = high - 14 - (TAB + DOTS).value
+    val rows = (grid / 92).toInt().coerceIn(3, 6)
+    val w = (wide - 20) / 4
+    val h = grid / rows
+    val visit = stage.visit(page)
+    val seat = remember(cells, rows, visit) { Seat.of(cells.second, cells.first, rows * 4, visit) }
+    val x = if (seat.kind == Seat.Kind.FOOT) (wide * .12f).coerceAtLeast(36f) else 10 + w * (seat.cell % 4 + .5f)
+    val top = 10 + h * (seat.cell / 4)
+    val (feet, size) = when (seat.kind) {
+        Seat.Kind.STAND -> top + 2 * h - 6 to minOf(2.25f * h, 2.7f * w, 215f)
+        Seat.Kind.ICON -> top + h + ((h - 74) / 2).coerceAtLeast(0f) + 5 to minOf(h / .6f, 1.9f * w, 165f)
+        Seat.Kind.FREE -> top + h - 8 to minOf(h / .6f, 1.9f * w, 165f)
+        Seat.Kind.FOOT -> high - 5 to 104f
+    }
+    val reach = when (seat.kind) {
+        Seat.Kind.STAND -> Rect(x - w / 2, top, x + w / 2, top + 2 * h)
+        Seat.Kind.FOOT -> Rect(x - 32, high - 62, x + 32, high)
+        else -> Rect(x - w / 2, top, x + w / 2, top + h)
+    }
+    val left = x > wide / 2
+    val other = if (left) wide * .25f else wide * .74f
+    SideEffect {
+        val world = size / 1.3f
+        stage.perches[page] = Perch(seat.kind != Seat.Kind.STAND, x / world + .42f, (wide - x) / world + .42f)
+        if (stage.page == page) { stage.guestLeft = left; stage.guestStart = (if (left) other else wide - other) / (world * 1.15f) + .42f }
+    }
+    // something was put where he was
+    var before by remember { mutableStateOf(visit to seat) }
+    LaunchedEffect(visit, seat) { val moved = before.first == visit && before.second != seat; before = visit to seat; if (moved) stage.moved(page) }
+    if (stage.page == page) People(stage, x, other, feet, size, null, black, true, onBoy, reach)
 }
 
 /** The month's tab, which opens all apps, and a dot for each page. */
 @Composable
-private fun Foot(look: Look, date: LocalDate, page: Int, pages: Int, modifier: Modifier, onPage: (Int) -> Unit, onAll: () -> Unit) {
+private fun Foot(look: Look, date: LocalDate, page: Int, pages: Int, modifier: Modifier, onPage: (Int) -> Unit, onSettings: () -> Unit, onAll: () -> Unit) {
     val tamil = remember(date) { TamilCalendar.tamil(date) }
     val month = TamilCalendar.monthName(tamil.month)
     val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
@@ -519,7 +591,8 @@ private fun Foot(look: Look, date: LocalDate, page: Int, pages: Int, modifier: M
             Modifier.height(DOTS).semantics {
                 contentDescription = when (page) { MONTH -> "Month page"; STREET -> "Home page"; else -> "Apps page ${page - APPS + 1} of ${pages - APPS}" }
                 // for people who can't swipe between the pages
-                customActions = listOf("Tamil month calendar" to MONTH, "Home page" to STREET, "Apps page" to APPS).filter { it.second != page }.map { (name, to) -> CustomAccessibilityAction(name) { onPage(to); true } }
+                customActions = listOf("Tamil month calendar" to MONTH, "Home page" to STREET, "Apps page" to APPS).filter { it.second != page }.map { (name, to) -> CustomAccessibilityAction(name) { onPage(to); true } } +
+                    CustomAccessibilityAction("Naal settings") { onSettings(); true }
             }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
         ) {
             repeat(pages) { Box(Modifier.size(if (it == page) 8.dp else 6.dp).background(if (it == page) Gold else ink.copy(alpha = .5f), CircleShape)) }

@@ -80,7 +80,7 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         if (tomorrow || has("date", "day", "today", "month", "தேதி", "இன்று", "இன்னைக்கு", "நாள்", "கிழமை", "மாதம்")) return day(today.plusDays(if (tomorrow) 1 else 0), tomorrow, tamil)
         if (has("hello", "hi ", "vanakkam", "வணக்கம்") || q == "hi") return say(
             Who.BOY, tamil, "Vanakkam!", "வணக்கம்!", "Vanakkam! Ask me the date, Nalla neram, or a Thirukkural.", "வணக்கம்! தேதி, நல்ல நேரம், திருக்குறள், எதுவும் கேளுங்கள்.",
-        )
+        ).copy(before = "wave")
         return say(
             Who.BOY, tamil, "I didn’t understand", "புரியவில்லை",
             "Sorry, I didn’t understand. You can ask me the time, the date, Nalla neram, Amavasai, a festival or a Thirukkural.",
@@ -98,7 +98,7 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         val s = if (wantsOther(q)) (all() - today()).random() else today()
         val title = if (tamil) s.ta else s.en
         val parts = s.parts.map { p -> Reply(Who.THATHA, title, p, Stories.sentences(p).map { Line(it, true, rest = 260) }) }
-        return parts[0].copy(say = parts.flatMap { it.say }, parts = parts)
+        return parts[0].copy(say = parts.flatMap { it.say }, parts = parts, before = if (parts.size > 1) "tthink" else "twow", after = if (parts.size > 1) "tbless" else "tlaugh")
     }
 
     private fun kural(q: String, today: LocalDate, tamil: Boolean): Reply {
@@ -107,7 +107,7 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         val meaning = if (tamil) k.tamil else k.english + "."
         return Reply(
             Who.THATHA, if (tamil) "குறள் ${k.number}" else "Thirukkural ${k.number}", "${k.line1}\n${k.line2}\n\n$meaning",
-            listOf(Line("${k.line1} ${k.line2}", true), Line(meaning, tamil)),
+            listOf(Line("${k.line1} ${k.line2}", true), Line(meaning, tamil)), after = "tbless",
         )
     }
 
@@ -117,8 +117,8 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         val part = when (now.hour) { in 4..5 -> "அதிகாலை"; in 6..11 -> "காலை"; in 12..15 -> "மதியம்"; in 16..18 -> "மாலை"; else -> "இரவு" }
         val hour = if (now.hour % 12 == 0) 12 else now.hour % 12
         val body = if (now.minute == 0) "இப்போது $part $hour மணி." else "இப்போது $part $hour மணி ${now.minute} நிமிடம்."
-        return if (tamil) Reply(Who.AKKA, clock, body, listOf(Line(body, true)))
-        else Reply(Who.AKKA, clock, "It’s $clock now.", listOf(Line("It’s $clock now.", false)))
+        val after = if (now.hour !in 4..22) "awow" else if (now.minute % 2 == 0) "anamaste" else "alaugh"
+        return (if (tamil) Reply(Who.AKKA, clock, body, listOf(Line(body, true))) else Reply(Who.AKKA, clock, "It’s $clock now.", listOf(Line("It’s $clock now.", false)))).copy(before = "athink", after = after)
     }
 
     private fun day(d: LocalDate, tomorrow: Boolean, tamil: Boolean): Reply {
@@ -128,7 +128,7 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         val e = d.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", english))
         val body = "${if (tomorrow) "Tomorrow" else "Today"} is $e. In Tamil it’s ${m.en} ${k.day}." + (f?.let { " It’s ${it.en}." } ?: "")
         val bodyTa = "${if (tomorrow) "நாளை" else "இன்று"} ${m.ta} ${k.day}, ${TamilCalendar.weekdayLong(d)}. ${d.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ta))}." + (f?.let { " ${it.ta}." } ?: "")
-        return say(Who.BOY, tamil, "${m.en} ${k.day}", "${m.ta} ${k.day}", body, bodyTa)
+        return say(Who.BOY, tamil, "${m.en} ${k.day}", "${m.ta} ${k.day}", body, bodyTa).copy(after = if (f != null) "cheer" else null)
     }
 
     private fun tamilSpan(s: Span): String {

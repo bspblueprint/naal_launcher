@@ -311,13 +311,12 @@ object Counted {
         val whole = v.toLong()
         val rest = ((v - whole) * 1e4).roundToLong()
         val digits = if (rest == 0L) "" else "%04d".format(rest).trimEnd('0')
-        val end = if (digits.isEmpty()) "." else ","
         val out = ArrayList<String>()
         if (whole >= 10_000_000) return "பெரிய எண்!"
         val lakh = whole / 100_000; val thousand = whole / 1000 % 100; val unit = whole % 1000
-        if (lakh > 0) out += if (thousand + unit == 0L) "$lakh லட்சம்$end" else "$lakh லட்சத்து,"
-        if (thousand > 0) out += if (unit == 0L) "$thousand ஆயிரம்$end" else "$thousand ஆயிரத்து,"
-        if (unit > 0 || whole == 0L) out += "$unit$end"
+        if (lakh > 0) out += if (thousand + unit == 0L) "$lakh லட்சம்." else "$lakh லட்சத்து,"
+        if (thousand > 0) out += if (unit == 0L) "$thousand ஆயிரம்." else "$thousand ஆயிரத்து,"
+        if (unit > 0 || whole == 0L) out += "$unit."
         if (digits.isNotEmpty()) { out += "புள்ளி,"; digits.forEachIndexed { i, c -> out += c + if (i == digits.lastIndex) "." else "," } }
         return out.joinToString(" ")
     }

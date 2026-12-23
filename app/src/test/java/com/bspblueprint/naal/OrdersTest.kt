@@ -75,7 +75,7 @@ class OrdersTest {
         for ((q, a) in listOf("what is 12 plus 30" to "42", "25 times 12" to "300", "100 divided by 8" to "12.5", "20 percent of 450" to "90", "2 + 3 × 4" to "14", "seven hundred minus fifty" to "650", "add 5 and 6" to "11", "one thousand two hundred plus 34" to "1,234", "5-7" to "-2", "6 into 7" to "42"))
             assertEquals(q, a, en(q).title.substringAfter("= "))
         for ((q, a) in listOf("பத்து கூட்டல் இருபது" to "30", "இருபத்தஞ்சு பெருக்கல் பன்னிரண்டு" to "300", "நூற்று ஐம்பது கழித்தல் முப்பது" to "120", "நூறு வகுத்தல் நாலு" to "25", "ஆயிரத்து இருநூறு பிளஸ் ஐம்பது" to "1,250")) assertEquals(q, a, ta(q).title.substringAfter("= "))
-        assertEquals("12 ஆயிரத்து, 345.", Counted.said(12345.0)); assertEquals("மைனஸ், 2.", Counted.said(-2.0)); assertEquals("12, புள்ளி, 5.", Counted.said(12.5)); assertEquals("0.", Counted.said(0.0)); assertEquals("3 லட்சம்.", Counted.said(300000.0))
+        assertEquals("12 ஆயிரத்து, 345.", Counted.said(12345.0)); assertEquals("மைனஸ், 2.", Counted.said(-2.0)); assertEquals("12. புள்ளி, 5.", Counted.said(12.5)); assertEquals("0.", Counted.said(0.0)); assertEquals("3 லட்சம்.", Counted.said(300000.0))
     }
 
     @Test fun `days left`() {

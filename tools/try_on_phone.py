@@ -80,6 +80,46 @@ def home():
     sh("input keyevent KEYCODE_HOME")
 
 
+def open_settings():
+    """Naal's settings open from the menu that holding an empty spot of the home screen brings up."""
+    home()
+    time.sleep(2)
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    sh(f"input swipe {w * 3 // 4} {h * 45 // 100} {w * 3 // 4} {h * 45 // 100} 1200")
+    time.sleep(1)
+    ok = tap("Naal settings", 5)
+    time.sleep(1.2)
+    return ok
+
+
+GROUPS = {"Black": "Home screen", "Tamil month": "Home screen", "Show it now": "Screen saver", "Phone’s voices": "The boy, ", "Talk to him in": "The boy, ", "Say which app": "The boy, ",
+          "Picture on the lock screen": "Lock screen", "Put it up again": "Lock screen", "Check now": "App updates", "Created by": "About Naal", "Remind me": "Water reminder"}
+
+
+def settings(text, swipes=8):
+    """Opens the group of the settings that has this, and scrolls until it shows."""
+    if not open_settings():
+        return None
+    at = next(((x, y) for t, x, y in texts() if t.startswith(GROUPS[text])), None)
+    if not at:
+        problems.append("settings group " + GROUPS[text])
+        return None
+    sh(f"input tap {at[0]} {at[1]}")
+    time.sleep(1.2)
+    for _ in range(swipes):
+        if find(text, 0):
+            break
+        sh("input swipe 540 1700 540 900 400")
+        time.sleep(1)
+    return want(text, 2)
+
+
+def ask(question, seconds=3):
+    """Asks him something as if he had heard it; only builds for the test phone can be asked this way."""
+    sh(f"am start -n {PKG}/.MainActivity --es ask '{question}' >/dev/null 2>&1")
+    time.sleep(seconds)
+
+
 adb("root", check=False)
 time.sleep(3)
 adb("wait-for-device")
@@ -114,13 +154,25 @@ sh("input swipe 540 2000 540 700 250")
 time.sleep(1.5)
 want("All apps")
 shot("07-all-apps")
-tap("Naal settings")
+if find("Naal settings", 0) or find("Close", 0):
+    problems.append("the app list still has its buttons")
+sh("input swipe 540 900 540 2000 250")
+time.sleep(1.5)
+if find("Search apps", 0):
+    problems.append("a swipe down did not close the app list")
+open_settings()
 want("Water reminder")
-time.sleep(1)
 shot("08-settings")
-sh("input swipe 540 1900 540 500 400")
-time.sleep(1)
-shot("09-settings-more")
+for group in ("Home screen", "The boy, ", "Water reminder", "Lock screen", "Screen saver", "App updates", "About Naal"):
+    if tap(group, 3):
+        time.sleep(1)
+        shot("09-settings-" + re.sub(r"[^a-z]+", "-", group.lower()).strip("-"))
+        if group in ("The boy, ", "About Naal"):
+            sh("input swipe 540 1900 540 500 400")
+            time.sleep(1)
+            shot("09-settings-" + re.sub(r"[^a-z]+", "-", group.lower()).strip("-") + "-more")
+        tap("Back", 3)
+        time.sleep(1)
 home()
 time.sleep(1.5)
 
@@ -133,12 +185,11 @@ shot("15-large-home")
 sh("input swipe 540 2000 540 700 250")
 time.sleep(1.5)
 shot("16-large-apps")
-if tap("Naal settings"):
-    time.sleep(1)
+if open_settings():
     shot("17-large-settings")
-    sh("input swipe 540 1900 540 500 400")
+    tap("About Naal", 3)
     time.sleep(1)
-    shot("18-large-settings-more")
+    shot("18-large-about")
 home()
 sh("wm density 480; settings put system font_scale 1.15")  # a Realme X with its usual display size
 time.sleep(4)
@@ -178,25 +229,17 @@ if want("Tamil month calendar") and want("Month page"):
     want("Home page")
 
 
-def settings(text, swipes=8):
-    """Opens Naal's settings and scrolls until the text shows."""
-    sh("input swipe 540 2000 540 700 250")
-    time.sleep(1.5)
-    tap("Naal settings")
-    time.sleep(1)
-    for _ in range(swipes):
-        if find(text, 0):
-            break
-        sh("input swipe 540 1700 540 900 400")
-        time.sleep(1)
-    return want(text, 2)
-
-
 print("--- black theme")
 if settings("Tamil month"):
     tap("Black")
     time.sleep(1)
     shot("42-black-settings")
+    tap("Back", 3)
+    time.sleep(1)
+    shot("42-black-groups")
+    tap("About Naal", 3)
+    time.sleep(1)
+    shot("42-black-about")
     home()
     time.sleep(2)
     shot("43-black-home")
@@ -469,6 +512,182 @@ if tap("Add a widget"):
         problems.append("no clock widgets")
 home()
 time.sleep(2)
+
+print("--- the boy on the other pages")
+played = lambda: [l.split("played ")[1].split(":")[0] for l in sh("logcat -d -s Naal | grep ' played '").split("\n") if " played " in l]
+for name, swipe, there in (("apps", "900 1200 200 1200", "Apps page"), ("street", "200 1200 900 1200", "Home page"), ("month", "200 1200 900 1200", "Month page"), ("street-again", "900 1100 200 1100", "Home page"), ("apps-again", "900 1200 200 1200", "Apps page")):
+    sh(f"input swipe {swipe} 200")
+    time.sleep(1.6)
+    shot(f"80-{name}-on-the-way")
+    time.sleep(4.5)
+    at = find("Talk to him", 5)
+    print("on the", name, "page he is at", at, flush=True)
+    shot(f"81-{name}")
+    if not at or not page().startswith(there):
+        problems.append("the boy on the " + name + " page")
+if at and tap("Talk to him"):
+    time.sleep(2)
+    shot("82-listening-there")
+    if tap("the time"):
+        time.sleep(5)
+        want("now.")
+        shot("83-akka-there")
+        time.sleep(9)
+    if not page().startswith("Apps page"):
+        problems.append("he did not stay on the page")
+# a page full of apps: he never covers one, and each can still be opened
+full = re.findall(r'name="home">([^<]*)<', sh(f"cat /data/data/{PKG}/shared_prefs/naal.xml"))
+print("under the street:", len(full and full[0].split("&#10;")), flush=True)
+home()
+time.sleep(3)
+
+print("--- what he can do")
+if tap("Talk to him") and tap("What can I ask", 15):
+    time.sleep(4)
+    shot("84-what-he-can-do")
+    want("Open WhatsApp", 5)
+home()
+time.sleep(1)
+for n, (name, number) in enumerate((("Amma", "5550001"), ("Ravi Kumar", "5550002"), ("Ravi Shankar", "5550003"))):
+    sh("content insert --uri content://com.android.contacts/raw_contacts --bind account_type:s: --bind account_name:s:")
+    raw = (re.findall(r"_id=(\d+)", sh("content query --uri content://com.android.contacts/raw_contacts --projection _id")) or ["1"])[-1]
+    sh(f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{raw} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:'{name}'")
+    sh(f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{raw} --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:{number}")
+volume = lambda: re.search(r"STREAM_MUSIC:.*?streamVolume:(\d+)", sh("dumpsys audio"), re.S)
+top = lambda: sh("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1").strip()[-90:]
+
+
+def back_home():
+    home()
+    time.sleep(2.5)
+
+
+was = volume()
+ask("Volume down", 6)
+now = volume()
+print("volume:", was and was[1], "->", now and now[1], flush=True)
+if was and now and int(now[1]) >= int(was[1]):
+    problems.append("volume")
+ask("Volume up", 6)
+ask("25 times 12", 2.5)
+want("25 × 12 = 300", 6)
+shot("85-sum")
+time.sleep(4)
+ask("battery", 2.5)
+want("%", 5)
+time.sleep(5)
+ask("Black theme", 6)
+shot("86-black-by-voice")
+ask("black theme off", 6)
+ask("Show the calendar", 6)
+if not page().startswith("Month page"):
+    problems.append("show the calendar")
+back_home()
+ask("Open settings", 6)
+want("Water reminder", 5)
+back_home()
+time.sleep(2)
+ask("Open phone settings", 6)
+print("open phone settings:", top(), flush=True)
+if "settings" not in top().lower():
+    problems.append("open an app")
+back_home()
+ask("Torch on", 5)
+print("torch:", [t for t, x, y in texts() if "torch" in t.lower() or "didn’t" in t], flush=True)
+shot("87-torch")
+back_home()
+for question, intent in (("Wake me at 6", "SET_ALARM"), ("Timer for 10 minutes", "SET_TIMER")):
+    ask(question, 9)
+    started = [l for l in sh("logcat -d -s ActivityTaskManager").split("\n") if intent in l]
+    print(question, "->", started[-1][-170:] if started else [t for t, x, y in texts()][:8], flush=True)
+    if not started:
+        problems.append(question)
+    shot("88-" + intent.lower().replace("_", "-"))
+    back_home()
+calling = lambda: [l for l in sh("logcat -d -s ActivityTaskManager Telecom TelecomFramework").split("\n") if "action.CALL" in l or "action.DIAL" in l]
+ask("Call Amma", 6)
+want("Shall I call Amma", 5)
+shot("89-call-amma")
+if calling():
+    problems.append("called before the name was tapped")
+at = next(((x, y) for t, x, y in texts() if t == "Call"), None)
+if at:
+    sh(f"input tap {at[0]} {at[1]}")
+    time.sleep(4)
+    print("after the tap:", (calling() or [top()])[-1][-170:], flush=True)
+    if not calling():
+        problems.append("the call")
+    shot("90-calling")
+    sh("input keyevent KEYCODE_ENDCALL")
+    time.sleep(2)
+else:
+    problems.append("no button to call")
+sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+back_home()
+ask("Call Ravi", 6)
+want("Ravi Kumar", 5)
+want("Ravi Shankar", 2)
+shot("91-which-ravi")
+tap("No", 3)
+time.sleep(2)
+before = len(played())
+ask("Tell a joke", 14)
+shot("92-joke")
+ask("Ask a riddle", 13)
+shot("93-riddle")
+tap("Tell me", 5)
+time.sleep(9)
+ask("Sing a song", 5)
+shot("94-song")
+time.sleep(12)
+ask("Dance", 4)
+shot("95-dance")
+time.sleep(5)
+ask("Go to sleep", 7)
+time.sleep(4)
+shot("96-asleep")
+did = played()[before:]
+print("he did:", " ".join(did), flush=True)
+for clip in ("laugh", "think", "clap", "dance", "rise"):
+    if clip not in did:
+        problems.append("he did not " + clip)
+back_home()
+sh(f"pm revoke {PKG} android.permission.READ_CONTACTS; pm revoke {PKG} android.permission.CALL_PHONE")
+time.sleep(1)
+back_home()
+time.sleep(3)
+ask("Call Amma", 10)
+if want("Allow", 10):
+    shot("97-android-asks-for-contacts")
+    for _ in range(2):
+        at = next(((x, y) for t, x, y in texts() if t.lower() == "allow"), None)
+        if at:
+            sh(f"input tap {at[0]} {at[1]}")
+            time.sleep(2)
+    want("Shall I call Amma", 15)
+    shot("98-asks-again")
+back_home()
+
+print("--- a notification")
+if settings("Say which app"):
+    shot("100-bell")
+    tap("Say which app")
+    time.sleep(2.5)
+    shot("101-android-asks")
+    sh(f"cmd notification allow_listener {PKG}/{PKG}.notice.Bell")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(2)
+    shot("102-bell-on")
+    back_home()
+    time.sleep(3)
+    print(subprocess.run(["adb", "emu", "sms", "send", "5550001", "A secret message"], capture_output=True).stdout.decode().strip(), flush=True)
+    said = want("A notification has come", 15)
+    seen = [t for t, x, y in texts()]
+    shot("103-notification")
+    print("he says:", [t for t in seen if "otification" in t or "essag" in t], flush=True)
+    if any("secret" in t for t in seen):
+        problems.append("he showed what the notification says")
+back_home()
 
 print("--- the voices")
 if settings("Phone’s voices"):
@@ -780,10 +999,10 @@ if len(sys.argv) > 3:
     home()
     time.sleep(6)
     if settings("Check now"):
-        was = next((y for t, x, y in texts() if t == "App updates"), 0)
+        was = next((y for t, x, y in texts() if t == "Check once a day"), 0)
         tap("Check now")
         time.sleep(6)
-        now = next((y for t, x, y in texts() if t == "App updates"), 0)
+        now = next((y for t, x, y in texts() if t == "Check once a day"), 0)
         print("App updates was at", was, "and is at", now, flush=True)
         if abs(now - was) > 40:
             problems.append("App updates moved")

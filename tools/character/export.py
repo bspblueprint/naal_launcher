@@ -17,7 +17,10 @@ def one(job):
 if __name__ == "__main__":
     src, dst = sys.argv[1:3]
     os.makedirs(dst, exist_ok=True)
+    # only the clips that were rendered are replaced
+    clips = {os.path.basename(f).rsplit("_", 1)[0] for f in glob.glob(src + "/*.png")}
     for f in glob.glob(dst + "/*.webp"):
-        os.remove(f)
+        if os.path.basename(f).rsplit("_", 1)[0] in clips:
+            os.remove(f)
     with ProcessPoolExecutor() as pool:
         list(pool.map(one, [(f, dst) for f in sorted(glob.glob(src + "/*.png"))]))
