@@ -237,24 +237,6 @@ if tap("Talk to him"):
         shot("13-akka-time")
         time.sleep(8)
 
-print("--- the voices")
-if settings("Phone’s voices"):
-    find("Akka", 60)  # it listens to each voice once
-    shot("50-voices-tamil")
-    seen = texts()
-    top = next((y for t, x, y in seen if t == "Voices"), 0)
-    english = next(((x, y) for t, x, y in seen if t == "English" and y > top), None)
-    if top and english:
-        sh(f"input tap {english[0]} {english[1]}")
-        time.sleep(1)
-        find("Akka", 60)
-        time.sleep(1)
-        shot("50-voices-english")
-        tap("Woman 1", 3)
-        time.sleep(5)
-    home()
-    time.sleep(2)
-
 print("--- app pages")
 
 
@@ -336,6 +318,24 @@ if page() != "only one page" or mover not in [t for t, x, y in texts() if y > 15
 shot("57-back")
 home()
 time.sleep(2)
+
+print("--- the voices")
+if settings("Phone’s voices"):
+    find("Akka", 60)  # it listens to each voice once
+    shot("50-voices-tamil")
+    seen = texts()
+    top = next((y for t, x, y in seen if t == "Voices"), 0)
+    english = next(((x, y) for t, x, y in seen if t == "English" and y > top), None)
+    if top and english:
+        sh(f"input tap {english[0]} {english[1]}")
+        time.sleep(1)
+        find("Akka", 60)
+        time.sleep(1)
+        shot("50-voices-english")
+        tap("Woman 1", 3)
+        time.sleep(5)
+    home()
+    time.sleep(2)
 
 print("--- not now")
 sh("input keyevent KEYCODE_POWER; sleep 1")
