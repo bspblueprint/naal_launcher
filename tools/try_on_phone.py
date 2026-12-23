@@ -427,6 +427,37 @@ for chip, who, least, most in (("நேரம் என்ன?", "AKKA", 2, 5.5)
         print(chip, heard, flush=True)
         if not heard or heard[-1][0] != who or not least <= heard[-1][1] <= most:
             problems.append("own voice of " + who)
+
+print("--- thatha's stories")
+if tap("Talk to him") and tap("கதை சொல்லு", 15):
+    time.sleep(9)
+    shot("59-story")
+    first = texts()
+    awake = lambda: re.search(r"SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager", sh("dumpsys power")) is not None
+    lit = awake()
+    time.sleep(25)
+    shot("59-story-later")
+    later = texts()
+    body = lambda seen: max((t for t, _, _ in seen), key=len)
+    print("kept on:", lit, "| first:", body(first)[:40], "| later:", body(later)[:40], flush=True)
+    if not lit:
+        problems.append("the screen can go off during a story")
+    if len(body(later)) < 40 or body(first) == body(later):
+        problems.append("the story did not go on")
+    home()
+    time.sleep(1)
+    tap("Talk to him", 5)  # a tap stops him
+    time.sleep(3)
+    if awake():
+        problems.append("the screen stays on after a story")
+before = said()
+if tap("Talk to him") and tap("இன்று ஒரு தகவல்", 15):
+    time.sleep(75)
+    shot("59-thagaval")
+    heard = own(before)
+    print("thagaval", heard, flush=True)
+    if len(heard) < 4 or any(w != "THATHA" for w, _ in heard):
+        problems.append("thagaval")
 language("English")
 
 print("--- the hours of the day")
