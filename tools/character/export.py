@@ -3,10 +3,15 @@ import sys, os, glob
 from concurrent.futures import ProcessPoolExecutor
 from PIL import Image
 
+SIZE = 512
+
 
 def one(job):
     f, dst = job
-    Image.open(f).save(os.path.join(dst, os.path.basename(f)[:-4] + ".webp"), quality=82, alpha_quality=88, method=6)
+    im = Image.open(f)
+    if im.size != (SIZE, SIZE):  # all alike, or the people would flicker between sharper and softer pictures
+        im = im.convert("RGBa").resize((SIZE, SIZE), Image.BICUBIC).convert("RGBA")  # RGBa keeps the edges clean
+    im.save(os.path.join(dst, os.path.basename(f)[:-4] + ".webp"), quality=82, alpha_quality=88, method=6)
 
 
 if __name__ == "__main__":
