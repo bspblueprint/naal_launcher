@@ -294,7 +294,7 @@ fun Home(
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         spots.slots = if (short) 4 else 8
                         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 2) { page ->
-                            if (page > 0) AppPage(page - 1, desk.pages.getOrElse(page - 1) { emptyMap() }, look, date, scene, apps, store, hands, spots, target)
+                            if (page > 0) AppPage(page - 1, desk.pages.getOrElse(page - 1) { emptyMap() }, look, date, apps, store, hands, spots, target)
                             else Column(Modifier.fillMaxSize()) {
                                 val card = if (short) 148 else 156
                                 Box(Modifier.fillMaxWidth().padding(14.dp, 8.dp, 14.dp, 10.dp).height((card + if (store.wordOfDay) 128 else 0).dp).onGloballyPositioned { sheetArea = it.boundsInRoot() }) {
@@ -369,14 +369,14 @@ private class Spots {
 private val TAB = 44.dp
 private val DOTS = 13.dp
 
-/** A soft reflection of the street and the day's own kolam, behind the apps. */
+/** The day's own kolam behind the apps, and under the street a soft reflection of it. */
 @Composable
 private fun BoxScope.Ground(date: LocalDate, scene: Scene?, black: Boolean) {
     val path = remember(date) { PathParser().parsePathString(Kolam.path(date)).toPath() }
-    if (!black) scene?.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
+    if (!black && scene != null) scene.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
     // kept as a picture: these many small curves are slow to draw again each time something above them moves
     Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val k = 300.dp.toPx() / 172
+        val k = (if (scene != null) 300.dp.toPx() else size.width * .94f) / 172
         translate(size.width / 2 - 86 * k, size.height / 2 - 92 * k) {
             scale(k, k, Offset.Zero) {
                 translate(6f, 6f) {
@@ -417,10 +417,10 @@ private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: 
 
 /** A page of apps after the street, on the month's color. Each app stays in the spot where it was put. */
 @Composable
-private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?) {
+private fun AppPage(page: Int, cells: Map<Int, String>, look: Look, date: LocalDate, apps: Apps, store: Store, hands: Hands, spots: Spots, aim: Place?) {
     val ink = css(look.panelText)
     Box(Modifier.fillMaxSize().background(css(look.panel)).clipToBounds()) {
-        Ground(date, scene, store.black)
+        Ground(date, null, store.black)
         BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().padding(10.dp, 10.dp, 10.dp, TAB + DOTS + 4.dp).onGloballyPositioned { spots.grids[page] = it.boundsInRoot() }) {
             val rows = (maxHeight / 92.dp).toInt().coerceIn(3, 6)
             LaunchedEffect(rows) { spots.cells = rows * 4; val d = store.desk; d.fit(rows * 4).let { if (it != d) store.desk = it } }
@@ -467,7 +467,7 @@ private fun Bin(remove: Boolean, on: Boolean, look: Look, modifier: Modifier) =
     Box(modifier.fillMaxWidth().padding(14.dp, 6.dp), Alignment.Center) {
         val shape = RoundedCornerShape(22.dp)
         Txt(
-            if (remove) "Take off the home screen" else "Leave it out", 15.5f, css(look.tabText),
+            if (remove) "Take off the home screen" else "Leave it out", 15.5f, if (on) Color.White else css(look.tabText),
             Modifier.fillMaxWidth().background(if (on) Color(0xFFB3261E) else css(look.tab), shape).border(1.5.dp, Gold, shape).padding(14.dp, 11.dp), FontWeight.W700, align = TextAlign.Center, maxLines = 1,
         )
     }
