@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -70,6 +72,7 @@ import com.bspblueprint.naal.scene.ScenePainter
 import com.bspblueprint.naal.stage.Bubble
 import com.bspblueprint.naal.stage.Frames
 import com.bspblueprint.naal.stage.Lamp
+import com.bspblueprint.naal.stage.Perch
 import com.bspblueprint.naal.stage.Stage
 import com.bspblueprint.naal.talk.Who
 import java.time.LocalDate
@@ -113,51 +116,57 @@ fun Picture(
     val world = canvas / WORLD
     val boyAt = max(w * .25f, canvas * .33f)
     val guestAt = w * .71f
-    SideEffect {
-        stage.room = ((w * .72f - boyAt) / world).coerceAtLeast(.2f)
-        stage.guestStart = (w - guestAt) / (world * 1.15f) + .42f
-    }
     val wet = remember(date) { TamilCalendar.isWet(date) }
     val light = remember(part, wet) { daylight(part, wet) }
     val lampOff by produceState<ImageBitmap?>(null) { value = frames.one("lampoff") }
     val lampLit by produceState<ImageBitmap?>(null) { value = frames.one("lampon") }
     val bedImage by produceState<ImageBitmap?>(null) { value = frames.one("bed") }
 
-    // drawing reads the frame, and the people have a layer of their own, so a moving person redraws nothing else
+    val here = stage.page == Stage.STREET
+    SideEffect {
+        stage.room = ((w * .72f - boyAt) / world).coerceAtLeast(.2f)
+        stage.perches[Stage.STREET] = Perch(false, boyAt / world + .42f, (w - boyAt) / world + .42f)
+        if (here) { stage.guestLeft = false; stage.guestStart = (w - guestAt) / (world * 1.15f) + .42f }
+    }
     Canvas(Modifier.fillMaxSize().graphicsLayer { clip = true }) {
-        fun at(image: ImageBitmap?, x: Float, size: Float, filter: ColorFilter?, alpha: Float = 1f, mirrored: Boolean = false) {
-            if (image == null || alpha <= 0f) return
-            person(image, x.dp.toPx(), feet.dp.toPx(), size.dp.toPx(), filter, alpha, mirrored)
-        }
-        at(bedImage, boyAt, canvas, light, stage.bed)
+        fun at(image: ImageBitmap?, filter: ColorFilter?, alpha: Float = 1f) { if (image != null && alpha > 0f) person(image, boyAt.dp.toPx(), feet.dp.toPx(), canvas.dp.toPx(), filter, alpha, false) }
+        if (here) at(bedImage, light, stage.bed)
         if (stage.lamp != Lamp.NONE) {
-            at(if (stage.lamp == Lamp.LIT) lampLit else lampOff, boyAt, canvas, if (stage.lamp == Lamp.LIT) null else light)
+            at(if (stage.lamp == Lamp.LIT) lampLit else lampOff, if (stage.lamp == Lamp.LIT) null else light)
             if (stage.lamp == Lamp.LIT) {
                 val c = Offset((boyAt + .372f * world).dp.toPx(), (feet - .1f * world).dp.toPx())
                 val r = (.55f * world).dp.toPx()
                 drawCircle(Brush.radialGradient(listOf(Color(0x99FFB347), Color(0x33FF9A3C), Color.Transparent), c, r), r, c, blendMode = BlendMode.Screen)
             }
         }
-        at(stage.boy.image, boyAt + stage.boy.x * world, canvas, light, mirrored = stage.boy.mirrored)
-        stage.guestWho?.let { who ->
-            val big = canvas * grown(who)
-            at(stage.guest.image, guestAt + stage.guest.x * world * 1.15f, big, light, mirrored = stage.guest.mirrored)
-        }
     }
-
-    // the boy can be tapped wherever he is
-    val quiet = remember { MutableInteractionSource() }
-    Box(
-        Modifier.offset { IntOffset((boyAt + stage.boy.x * world - canvas * .32f).dp.roundToPx(), (feet - canvas * .88f).dp.roundToPx()) }.size((canvas * .64f).dp, (canvas * .92f).dp)
-            .clickable(quiet, null, onClick = onBoy).semantics { contentDescription = "Talk to him" },
-    )
-
-    val bubble = stage.bubble
-    if (bubble != null) SpeechBubble(bubble, black, stage, feet - canvas * grown(bubble.who) * .82f, if (bubble.who == Who.BOY) boyAt + stage.boy.x * world else guestAt)
-    else if (tip != null) {
+    if (here) People(stage, boyAt, guestAt, feet, canvas, light, black, false, onBoy)
+    if ((!here || stage.bubble == null) && tip != null) {
         val back = when (tip.mood) { Mood.WARN -> Color(0xEB9A1C16); Mood.GOOD -> Color(0xEB1E6A35); Mood.PLAIN -> Color(0xD91B1420) }
         Txt(tip.text, 13.5f, Color.White, Modifier.padding(8.dp).background(back, RoundedCornerShape(14.dp)).padding(11.dp, 4.dp), FontWeight.W600)
     }
+}
+
+/**
+ * The boy in his spot, whoever came to answer, and what they say. [over] puts the words just above their heads, for the pages of
+ * apps; on the street they fill the sky. All numbers are in dp of the box this stands in.
+ */
+@Composable
+fun BoxWithConstraintsScope.People(stage: Stage, boyAt: Float, guestAt: Float, feet: Float, canvas: Float, light: ColorFilter?, black: Boolean, over: Boolean, onBoy: () -> Unit, reach: Rect? = null) {
+    val world = canvas / WORLD
+    // drawing reads the frame, and the people have a layer of their own, so a moving person redraws nothing else
+    Canvas(Modifier.fillMaxSize().graphicsLayer { clip = true }) {
+        stage.boy.image?.let { person(it, (boyAt + stage.boy.x * world).dp.toPx(), feet.dp.toPx(), canvas.dp.toPx(), light, 1f, stage.boy.mirrored) }
+        stage.guestWho?.let { who -> stage.guest.image?.let { person(it, (guestAt + stage.guest.x * world * 1.15f).dp.toPx(), feet.dp.toPx(), (canvas * grown(who)).dp.toPx(), light, 1f, stage.guest.mirrored) } }
+    }
+    // the boy can be tapped wherever he is; on a page of apps only in his own free spot, so that no app is covered
+    val quiet = remember { MutableInteractionSource() }
+    Box(
+        (if (reach != null) Modifier.offset(reach.left.dp, reach.top.dp).size(reach.width.dp, reach.height.dp)
+        else Modifier.offset { IntOffset((boyAt + stage.boy.x * world - canvas * .32f).dp.roundToPx(), (feet - canvas * .88f).dp.roundToPx()) }.size((canvas * .64f).dp, (canvas * .92f).dp))
+            .clickable(quiet, null, onClick = onBoy).semantics { contentDescription = "Talk to him" },
+    )
+    stage.bubble?.let { b -> SpeechBubble(b, black, stage, feet - canvas * grown(b.who) * .82f, if (b.who == Who.BOY) boyAt + stage.boy.x * world else guestAt, over) }
 }
 
 private fun grown(who: Who) = when (who) { Who.BOY -> 1f; Who.THATHA -> 1.2f; else -> 1.12f }
@@ -174,7 +183,7 @@ private fun DrawScope.person(image: ImageBitmap, x: Float, feet: Float, size: Fl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpeechBubble(b: Bubble, black: Boolean, stage: Stage, head: Float, speaker: Float) {
+private fun SpeechBubble(b: Bubble, black: Boolean, stage: Stage, head: Float, speaker: Float, over: Boolean) {
     val paper = if (black) Color(0xFF141414) else Color(0xFFFFFAF0)
     val ink = if (black) Color(0xFFF3EEE4) else Color(0xFF3A1420)
     val shape = RoundedCornerShape(16.dp)
@@ -182,7 +191,8 @@ private fun SpeechBubble(b: Bubble, black: Boolean, stage: Stage, head: Float, s
         Modifier.layout { m, c ->
             // it ends above the speaker's head, so a long answer grows up over the date card and not down over the face
             val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-            layout(p.width, minOf(p.height, c.maxHeight)) { p.place(0, minOf(0, head.dp.roundToPx() - p.height)) }
+            val y = head.dp.roundToPx() - p.height
+            layout(p.width, if (over) c.maxHeight else minOf(p.height, c.maxHeight)) { p.place(0, if (over) maxOf(0, y) else minOf(0, y)) }
         }.fillMaxWidth().padding(8.dp).drawBehind {
             val x = (speaker - 8).dp.toPx().coerceIn(24.dp.toPx(), size.width - 24.dp.toPx())
             drawPath(Path().apply { moveTo(x - 11.dp.toPx(), size.height - 2); lineTo(x + 11.dp.toPx(), size.height - 2); lineTo(x + 3.dp.toPx(), size.height + 13.dp.toPx()); close() }, paper)

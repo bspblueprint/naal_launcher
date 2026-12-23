@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -37,6 +36,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -47,7 +47,7 @@ import com.bspblueprint.naal.apps.Place
 
 /** All apps, with search. [open] is false once it has slid away, which clears the search. */
 @Composable
-fun Drawer(apps: Apps, store: Store, look: Look, hands: Hands, onAdd: (App) -> Unit, open: Boolean, scroll: NestedScrollConnection, onClose: () -> Unit, onSettings: () -> Unit) {
+fun Drawer(apps: Apps, store: Store, look: Look, hands: Hands, onAdd: (App) -> Unit, open: Boolean, scroll: NestedScrollConnection, onClose: () -> Unit) {
     val ink = css(look.panelText)
     var query by remember { mutableStateOf("") }
     val grid = rememberLazyGridState()
@@ -56,10 +56,9 @@ fun Drawer(apps: Apps, store: Store, look: Look, hands: Hands, onAdd: (App) -> U
     val q = query.trim()
     val shown = remember(apps.all, q) { if (q.isEmpty()) apps.all else apps.all.filter { it.label.contains(q, true) || it.tamil?.contains(q) == true } }
     val desk = remember(store.home, store.pagesNow) { store.desk }
-    Column(Modifier.fillMaxSize().background(css(look.panel)).statusBarsPadding().imePadding().padding(horizontal = 14.dp)) {
-        Heading("எல்லா செயலிகள்", "All apps", ink, onClose, Modifier.padding(top = 14.dp, bottom = 10.dp)) {
-            Round("Naal settings", onSettings) { SettingsIcon(ink, Modifier.size(22.dp)) }
-        }
+    // a swipe down or Back closes it; the dismiss action is for people who can do neither
+    Column(Modifier.fillMaxSize().background(css(look.panel)).statusBarsPadding().imePadding().padding(horizontal = 14.dp).semantics { dismiss { onClose(); true } }) {
+        Heading("எல்லா செயலிகள்", "All apps", ink, null, Modifier.padding(top = 14.dp, bottom = 10.dp))
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(css(look.word), RoundedCornerShape(24.dp)).border(1.5.dp, Gold, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 11.dp), Alignment.CenterStart) {
             if (query.isEmpty()) Txt("Search apps", 16.5f, css(look.wordText).copy(alpha = .7f))
             BasicTextField(

@@ -19,6 +19,7 @@ import com.bspblueprint.naal.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +39,8 @@ sealed interface UpdateState {
     data object Newest : UpdateState
     data class Found(val release: Release) : UpdateState
     data class Getting(val release: Release, val percent: Int) : UpdateState
+    data class Preparing(val release: Release) : UpdateState
+    /** Downloaded, and waiting for the person's answer to Android's question. */
     data class Asking(val release: Release) : UpdateState
     data class Problem(val message: String, val release: Release? = null) : UpdateState
 }
@@ -50,14 +53,35 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     var state by mutableStateOf<UpdateState>(UpdateState.Idle); private set
     private var job: Job? = null
 
-    /** At most once a day, and silent when there is nothing new or no internet. */
     /** An update that Naal found by itself comes first in the settings. One that was asked for there stays where it was asked for. */
     var first = false
 
+    private var front = false
+
+    init {
+        // files up to this version are done with; a newer one that was downloaded and never installed can still be
+        val files = context.cacheDir.listFiles().orEmpty().filter { it.name.endsWith(".apk") || it.name.endsWith(".part") }.associateWith { number(it.name) }
+        val newest = files.filterValues { it != null && it > BuildConfig.VERSION_CODE }.maxByOrNull { it.value!! }
+        asked?.takeIf { alive(it.id) }?.let { state = UpdateState.Asking(it.release) } ?: run {
+            asked = null
+            newest?.let { (f, n) -> state = UpdateState.Asking(release(f.name.removePrefix("Naal-").removeSuffix(".apk"), n!!, f.length())) }
+        }
+        val installer = context.packageManager.packageInstaller
+        val left = runCatching { installer.mySessions.map { it.sessionId } }.getOrDefault(emptyList()).filter { it != asked?.id }
+        scope.launch(Dispatchers.IO) {
+            for (f in files.keys) if (f != newest?.key) f.delete()
+            for (id in left) runCatching { installer.abandonSession(id) }
+        }
+    }
+
+    /** At most once a day, and silent when there is nothing new or no internet. */
     fun checkQuietly() {
         val now = System.currentTimeMillis()
         if (!store.updateCheck || job?.isActive == true || now - store.updateCheckedAt in 0..DAY) return
-        job = scope.launch { runCatching { newest() }.onSuccess { r -> store.updateCheckedAt = now; if (r.number > BuildConfig.VERSION_CODE) { state = UpdateState.Found(r); first = true } } }
+        job = scope.launch { runCatching { newest() }.onSuccess { r ->
+            store.updateCheckedAt = now
+            if (r.number > BuildConfig.VERSION_CODE && r.number > ((state as? UpdateState.Asking)?.release?.number ?: 0)) { state = UpdateState.Found(r); first = true }
+        } }
     }
 
     fun check() = start {
@@ -65,29 +89,90 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         state = UpdateState.Checking
         val r = newest()
         store.updateCheckedAt = System.currentTimeMillis()
-        state = if (r.number > BuildConfig.VERSION_CODE) UpdateState.Found(r) else UpdateState.Newest
+        state = if (r.number <= BuildConfig.VERSION_CODE) UpdateState.Newest else if (ready(r) != null) UpdateState.Asking(r) else UpdateState.Found(r)
+    }
+
+    /** Forgets what was downloaded and looks again. */
+    fun startOver() {
+        job?.cancel()
+        forget()
+        context.cacheDir.listFiles()?.forEach { if (number(it.name) != null) it.delete() }
+        check()
     }
 
     fun allowed() = context.packageManager.canRequestPackageInstalls()
     fun allowIntent() = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
-    fun install(r: Release) = start(r) {
-        state = UpdateState.Getting(r, 0)
-        val file = withContext(Dispatchers.IO) { download(r) { p -> scope.launch { if (state is UpdateState.Getting) state = UpdateState.Getting(r, p) } } }
-        withContext(Dispatchers.IO) { inspect(file) }?.let { state = UpdateState.Problem(it, r); return@start }
-        state = UpdateState.Asking(r)
-        withContext(Dispatchers.IO) { hand(file) }
+    /** Downloads it if that is still to be done, and has Android ask. If Android's question is already waiting, it is shown again. */
+    fun install(r: Release) {
+        asked?.let { if (it.release.number == r.number && it.question != null && alive(it.id)) { show(it); return } }
+        start(r) {
+            val file = ready(r) ?: run {
+                state = UpdateState.Getting(r, 0)
+                withContext(Dispatchers.IO) { download(r) { p -> scope.launch { if (state is UpdateState.Getting) state = UpdateState.Getting(r, p) } } }
+            }
+            state = UpdateState.Preparing(r)
+            withContext(Dispatchers.IO) { inspect(file) }?.let { file.delete(); state = UpdateState.Problem(it, r); return@start }
+            forget()
+            val id = withContext(Dispatchers.IO) { hand(file) }
+            asked = Asked(id, r)
+            withContext(Dispatchers.IO) { commit(id) }
+            // Android answers with its question within seconds; if that gets lost, the button starts again from the downloaded file
+            delay(20_000)
+            if (state is UpdateState.Preparing) state = UpdateState.Asking(r)
+        }
     }
+
+    /** Naal came to the front. A question that couldn't be shown until now is shown, once: closing it must not bring it back at every turn. */
+    fun resumed() {
+        front = true
+        asked?.let { if (it.question != null && !it.shown) show(it) }
+    }
+
+    fun paused() {
+        front = false
+        asked?.let { if (it.showing) it.shown = true }
+    }
+
+    /** Android is ready to ask. Only an app in front may open a screen, so with the screen off or another app open it waits for [resumed]. */
+    private fun question(id: Int, question: Intent) {
+        val a = asked?.takeIf { it.id == id } ?: return
+        a.question = question
+        state = UpdateState.Asking(a.release)
+        Log.d("Naal", "Android wants to ask about the update, and Naal is ${if (front) "in front" else "not in front"}")
+        if (front) show(a)
+    }
+
+    private fun show(a: Asked) {
+        a.showing = true
+        state = UpdateState.Asking(a.release)
+        // opened over Naal and not as a task of its own, where an old question could come back in place of this one
+        runCatching { context.startActivity(Intent(a.question).apply { flags = flags and Intent.FLAG_ACTIVITY_NEW_TASK.inv() }) }
+            .onFailure { Log.w("Naal", "the install question didn't open", it); state = UpdateState.Problem("Android’s install question didn’t open. Try again, or install it from the download page.", a.release); forget() }
+    }
+
+    private fun alive(id: Int) = runCatching { context.packageManager.packageInstaller.getSessionInfo(id) != null }.getOrDefault(false)
+
+    private fun forget() {
+        val a = asked ?: return
+        asked = null
+        runCatching { context.packageManager.packageInstaller.abandonSession(a.id) }
+    }
+
+    private fun file(r: Release) = File(context.cacheDir, "Naal-${r.name}.apk")
+    private fun ready(r: Release) = file(r).takeIf { it.exists() && (r.size <= 0 || it.length() == r.size) }
 
     private fun start(r: Release? = null, block: suspend () -> Unit) {
         job?.cancel()
         job = scope.launch {
-            try { block() } catch (e: IOException) { Log.w("Naal", "no answer from GitHub", e); state = UpdateState.Problem("Couldn’t reach GitHub. Check the internet and try again.", r) } catch (e: org.json.JSONException) { state = UpdateState.Problem("GitHub’s answer couldn’t be read. Try again later.", r) }
+            try { block() } catch (e: NoRoom) { state = UpdateState.Problem("Naal couldn’t prepare the update. Free some storage and try again.", r) } catch (e: IOException) { Log.w("Naal", "no answer from GitHub", e); state = UpdateState.Problem("Couldn’t reach GitHub. Check the internet and try again.", r) } catch (e: org.json.JSONException) { state = UpdateState.Problem("GitHub’s answer couldn’t be read. Try again later.", r) }
+            catch (e: SecurityException) { Log.w("Naal", "the installer refused", e); state = UpdateState.Problem("Android couldn’t start the install. Try again, or install it from the download page.", r) }
         }
     }
 
-    fun result(ok: Boolean, message: String) {
-        val r = (state as? UpdateState.Asking)?.release
+    private fun result(id: Int, ok: Boolean, message: String) {
+        val r = asked?.takeIf { it.id == id }?.release ?: return // an older try
+        asked = null
         state = if (ok) UpdateState.Newest else UpdateState.Problem(message, r)
     }
 
@@ -116,7 +201,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     }
 
     private suspend fun download(r: Release, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
-        val file = File(context.cacheDir, "update.apk")
+        val file = File(context.cacheDir, "Naal-${r.name}.part")
         val c = open(r.url)
         try {
             if (c.responseCode != 200) throw IOException("GitHub answered ${c.responseCode}")
@@ -138,7 +223,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
                 }
             }
             if ((size > 0 && done != size) || (r.sha256 != null && hash.digest().joinToString("") { "%02x".format(it) } != r.sha256)) { file.delete(); throw IOException("incomplete download") }
-            file
+            file(r).also { if (!file.renameTo(it)) throw IOException("the download couldn't be kept") }
         } finally { c.disconnect() }
     }
 
@@ -158,16 +243,30 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     private fun signers(p: PackageInfo): Set<String> =
         ((if (Build.VERSION.SDK_INT >= 28) p.signingInfo?.apkContentsSigners else @Suppress("DEPRECATION") p.signatures) ?: emptyArray()).map { it.toCharsString() }.toSet()
 
-    private fun hand(file: File) {
+    /** Copies the file into a new install session. The file itself stays until the new version runs, so that trying again needs no download. */
+    private fun hand(file: File): Int {
         val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
-        val id = installer.createSession(params)
-        installer.openSession(id).use { s ->
-            s.openWrite("naal", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; s.fsync(out) }
-            val back = PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            s.commit(back.intentSender)
-        }
-        file.delete()
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName); setSize(file.length()) }
+        var id = -1
+        try {
+            id = installer.createSession(params)
+            installer.openSession(id).use { s -> s.openWrite("naal", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) }; s.fsync(out) } }
+        } catch (e: IOException) { if (id >= 0) runCatching { installer.abandonSession(id) }; Log.w("Naal", "no room to install", e); throw NoRoom() }
+        return id
+    }
+
+    private fun commit(id: Int) = context.packageManager.packageInstaller.openSession(id).use { s ->
+        val back = PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+        s.commit(back.intentSender)
+    }
+
+    private class NoRoom : IOException()
+
+    /** An install session that Android was given, and its question once that has come. */
+    private class Asked(val id: Int, val release: Release) {
+        var question: Intent? = null
+        var showing = false
+        var shown = false
     }
 
     companion object {
@@ -175,11 +274,26 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         /** The open launcher's updater, for the installer's answer. */
         @Volatile var current: Updater? = null
 
+        /** Kept while the app runs, also when its screen is made anew. */
+        private var asked: Asked? = null
+
+        /** Android's answer about install session [id]. */
+        fun answer(id: Int, question: Intent?, ok: Boolean, message: String) {
+            val u = current
+            if (u == null) asked?.takeIf { it.id == id }?.let { if (question != null) it.question = question else asked = null }
+            else if (question != null) u.question(id, question) else u.result(id, ok, message)
+        }
+
+        /** The build number in a downloaded file's name, like Naal-1.0.56.apk or the same with .part; null for other files. */
+        fun number(file: String): Int? = Regex("Naal-\\d+\\.\\d+\\.(\\d+)\\.(apk|part)").matchEntire(file)?.groupValues?.get(1)?.toIntOrNull()
+
+        private fun release(name: String, number: Int, size: Long) = Release(number, name, "https://github.com/${BuildConfig.REPO}/releases/download/v$name/Naal-$name.apk", size, null)
+
         /** From an address like https://github.com/owner/project/releases/tag/v1.0.40, whose file is always named the same way. */
         fun parsePage(location: String): Release {
             val tag = Regex("/releases/tag/(v\\d+\\.\\d+\\.\\d+)$").find(location)?.groupValues?.get(1) ?: throw IOException("no version in the address")
             val name = tag.removePrefix("v")
-            return Release(name.substringAfterLast('.').toInt(), name, "https://github.com/${BuildConfig.REPO}/releases/download/$tag/Naal-$name.apk", 0, null)
+            return release(name, name.substringAfterLast('.').toInt(), 0)
         }
 
         fun parse(json: String): Release {
@@ -196,15 +310,19 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
 /** Android's answers while it installs. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        fun no(message: String) = Updater.answer(id, null, false, message)
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        Log.d("Naal", "the installer says $status about $id")
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                @Suppress("DEPRECATION") val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                @Suppress("DEPRECATION") val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (ask != null) Updater.answer(id, ask, false, "") else no("Android couldn’t ask about the install. Try again.")
             }
-            PackageInstaller.STATUS_SUCCESS -> Updater.current?.result(true, "")
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.current?.result(false, "Not installed. You can try again any time.")
-            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> Updater.current?.result(false, "Android can’t install it over this version. Uninstall Naal once, then install the new version from GitHub.")
-            else -> Updater.current?.result(false, "Android couldn’t install it: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "no reason given"}")
+            PackageInstaller.STATUS_SUCCESS -> Updater.answer(id, null, true, "")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> no("Not installed. You can try again any time.")
+            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> no("Android can’t install it over this version. Uninstall Naal once, then install the new version from GitHub.")
+            else -> no("Android couldn’t install it: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "no reason given"}")
         }
     }
 }

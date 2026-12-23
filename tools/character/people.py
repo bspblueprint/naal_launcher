@@ -107,7 +107,7 @@ BASE=dict(hip=(0,0,.47),yaw=0,roll=0,lean=0,side=0,pitch=0,           # pelvis p
  head=(0,0,0),                                                  # nod, turn, tilt (degrees)
  hl=(.235,-.03,.42),hr=(-.235,-.03,.42),el=(.6,.5,-.3),er=(-.6,.5,-.3), # hands in chest space (relative to pelvis), elbows' poles
  fl=(.085,0,0),fr=(-.085,0,0),kl=(.25,-1,0),kr=(-.25,-1,0),footl=(0,0,12),footr=(0,0,-12),notowel=0,   # feet in world, knee poles, toe-out
- blink=0,smile=.5,open=0,brow=0,look=(0,0),sad=0,prop=None,cross=0,grip=(0,0),pl=(0,0),pr=(0,0))
+ blink=0,wink=0,smile=.5,open=0,brow=0,look=(0,0),sad=0,prop=None,cross=0,grip=(0,0),pl=(0,0),pr=(0,0))
 HEADR=V((.186,.172,.178))
 def headr(d):
     """the head's surface in direction d: full cheeks, a small chin"""
@@ -124,7 +124,7 @@ def head(H,p):
     n,_=onface(0,-9,.004);ball(T(n),(.024,.022,.019),'skin',q)
     # eyes: big, set in the face, looking a little toward p.look
     for s in(1,-1):
-        c,d=onface(s*23,5,-.012);fq=q@d.to_track_quat('-Y','Z');b=max(p['blink'],0);hgt=.043*(1-.12*p['sad'])
+        c,d=onface(s*23,5,-.012);fq=q@d.to_track_quat('-Y','Z');b=max(p['blink'],p['wink']*(s==1),0);hgt=.043*(1-.12*p['sad'])
         if b<.8:
             ball(T(c),(.031,.02,hgt*(1-b*.75)),'white',fq)
             lx,ly=p['look'];i,di=onface(s*23-s*2.5+lx,5+ly-b*4,.0025);ball(T(i),(.0235,.0115,.0285*(1-b*.7)),'iris',q@di.to_track_quat('-Y','Z'));
