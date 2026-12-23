@@ -19,4 +19,12 @@ class UpdaterTest {
     }
 
     @Test fun `a release without an APK is no update`() { assertThrows(IOException::class.java) { Updater.parse(json("v1.0.23", "notes.txt")) } }
+
+    @Test fun `reads the version from the address of the release page`() {
+        val r = Updater.parsePage("https://github.com/bspblueprint/naal_launcher/releases/tag/v1.0.40")
+        assertEquals(40, r.number)
+        assertEquals("1.0.40", r.name)
+        assertEquals(true, r.url.endsWith("/releases/download/v1.0.40/Naal-1.0.40.apk"))
+        assertThrows(IOException::class.java) { Updater.parsePage("https://github.com/login") }
+    }
 }

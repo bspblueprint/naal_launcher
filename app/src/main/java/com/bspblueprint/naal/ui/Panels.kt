@@ -203,7 +203,7 @@ private fun UpdateCard(store: Store, updater: Updater, look: Look) = Card(look) 
         UpdateState.Checking -> Txt("Looking for a newer version…", 15f, ink)
         UpdateState.Newest -> { Txt("Naal ${BuildConfig.VERSION_NAME} is the newest version.", 15f, ink); Pill("Check again", css(look.tab), css(look.tabText)) { updater.check() } }
         is UpdateState.Found -> {
-            Txt("Naal ${s.release.name} is ready (${"%.1f".format(s.release.size / 1e6)} MB). You have ${BuildConfig.VERSION_NAME}.", 15f, ink)
+            Txt("Naal ${s.release.name} is ready${if (s.release.size > 0) " (%.1f MB)".format(s.release.size / 1e6) else ""}. You have ${BuildConfig.VERSION_NAME}.", 15f, ink)
             Pill("Download and install", css(look.tab), css(look.tabText)) { get(s.release) }
         }
         is UpdateState.Getting -> Txt("Downloading Naal ${s.release.name}: ${s.percent}%", 15f, ink)
