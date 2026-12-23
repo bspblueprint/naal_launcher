@@ -381,7 +381,8 @@ def middle(t):
 
 
 home()
-time.sleep(2)
+want("Home page", 40)
+time.sleep(5)
 sh("input swipe 900 1200 200 1200 200")
 time.sleep(1.5)
 if tap("Add a widget"):
