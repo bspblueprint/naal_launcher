@@ -45,7 +45,7 @@ class Brain(private val stories: () -> Stories = { error("no stories here") }, p
         if (like < .95f) orders.answer(heard, now, tamil)?.let { return it }
         if (like >= Near.SURE) return find(question, now, tamil)
         val r = find(heard, now, tamil)
-        return if (r.understood || like < Near.LIKELY) r else find(question, now, tamil)
+        return if (r.understood) r else if (like >= Near.LIKELY) find(question, now, tamil) else orders.guess(heard, now, tamil) ?: r
     }
 
     private fun find(heard: String, now: LocalDateTime, tamil: Boolean): Reply {

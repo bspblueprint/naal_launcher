@@ -30,8 +30,11 @@ class Orders(private val phone: Phone?, private val on: (LocalDate, LocalDate, B
 
         riddle(said("riddle", "riddles", "puzzle", "விடுகதை", "புதிர்"), now, tamil)?.let { return it }
         water(q, said("குடிச்சேன்", "குடித்தேன்", "குடிச்சுட்டேன்", "குடித்துவிட்டேன்", "குடிச்சிட்டேன்"), tamil)?.let { return it }
-        if (said("alarm", "அலாரம்", "எழுப்பு", "எழுப்ப") || Regex("\\bwake me\\b").containsMatchIn(q)) return alarm(q, numbers, words, now, tamil, ::said)
-        if (said("timer", "டைமர்") || Regex("\\b(remind|tell) me (in|after)\\b").containsMatchIn(q)) return timer(numbers, words, folded, tamil)
+        // "ஆறு மணிக்கு" can only mean an alarm, however the word after it was heard
+        if (said("alarm", "அலாரம்", "எழுப்பு", "எழுப்ப") || numbers.isNotEmpty() && said("மணிக்கு") && !said("என்ன", "எத்தனை") || Regex("\\bwake me\\b").containsMatchIn(q)) return alarm(q, numbers, words, now, tamil, ::said)
+        // "பத்து நிமிடம்" is enough, since the word timer is often misheard
+        val length = numbers.any { n -> words.getOrNull(n.to)?.let { w -> listOf("நிமிடம்", "நிமிஷம்", "விநாடி", "நொடி").any { Sounds.alike(w, it) > .7f } || Near.fold(w) == Near.fold("மணி") && words.getOrNull(n.to + 1)?.let { Sounds.alike(it, "நேரம்") > .8f } == true } == true }
+        if (length && !said("என்ன", "எத்தனை", "மணிக்கு") || said("timer", "டைமர்") || Regex("\\b(remind|tell) me (in|after)\\b").containsMatchIn(q)) return timer(numbers, words, folded, tamil)
         sum(words, folded, numbers, tamil)?.let { return it }
         daysTo(words, folded, numbers, q, now, tamil, ::said)?.let { return it }
 
@@ -58,6 +61,21 @@ class Orders(private val phone: Phone?, private val on: (LocalDate, LocalDate, B
         return play(q, ::said, now, tamil)
     }
 
+    /** What it may have been, when nothing else fits: words that only sound like "open". */
+    fun guess(heard: String, now: LocalDateTime, tamil: Boolean): Reply? {
+        val words = heard.replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), " ").trim().split(Regex("\\s+"))
+        if (words.size < 2) return null
+        // the last word, or the last two when the name before them was cut in pieces
+        if (Sounds.alike(words.last(), "திற") >= .7f) {
+            val name = words.dropLast(1)
+            for (n in listOf(name, name.dropLast(1))) if (n.isNotEmpty()) {
+                val app = phone?.apps().orEmpty().map { it to best(n, it.second) }.maxByOrNull { it.second }
+                if (app != null && app.second >= .7f) return answer("${app.first.second.first()} திற", now, tamil)
+            }
+        }
+        return null
+    }
+
     private fun line(text: String, tamil: Boolean) = listOf(Line(text, tamil))
     private fun boy(tamil: Boolean, en: String, ta: String, body: String, bodyTa: String, said: String = bodyTa) = Reply(Who.BOY, if (tamil) ta else en, if (tamil) bodyTa else body, line(if (tamil) said else body, tamil))
     private fun did(act: Act, tamil: Boolean, en: String, ta: String, body: String, bodyTa: String) = boy(tamil, en, ta, body, bodyTa).copy(act = act, before = "okay")
@@ -79,7 +97,7 @@ class Orders(private val phone: Phone?, private val on: (LocalDate, LocalDate, B
         private val all = text.split(' ').map { val w = it.removeSuffix("*"); (if (w[0] in '\u0B80'..'\u0BFF') Near.fold(w) else w) to it.endsWith("*") }
         fun has(folded: String) = all.any { (w, more) -> if (more) folded.startsWith(w) else folded == w }
     }
-    private val opening = Some("திற திறங்க* திறக்க* திறந்து* ஓபன் ஒபன் open")
+    private val opening = Some("திற திறங்க* திறக்க* திறந்து* ஓபன் ஒபன் ஓவன் ஓப்பன் open")
     private val doing = Some("பண்ணு* பண்ண* பண்றியா போடு* போட* செய்* அடி அடிங்க* விடு* கொடு* ஆப் ஆப்பை செயலி* open call")
     private val calling = Some("கூப்பிடு* கூப்பிட* கூப்டு* கால் போன் ஃபோன் போனை அழை அழைக்க* அழைங்க* டயல் call phone")
 
@@ -206,7 +224,7 @@ class Orders(private val phone: Phone?, private val on: (LocalDate, LocalDate, B
 
     private val plus = Some("plus + add added and கூட்டல்* பிளஸ்* ப்ளஸ்* கூட்டு* கூட்டி*")
     private val minus = Some("minus − less subtract கழித்தல்* மைனஸ்* கழி*")
-    private val times = Some("times × x into multiplied multiply பெருக்கல்* பெருக்கு* பெருக்கி* இன்டு இன்ட்டு இண்டு")
+    private val times = Some("times × x into multiplied multiply பெருக்க* பெருக்கு* பெருக்கி* இன்டு இன்ட்டு இண்டு")
     private val over = Some("÷ divided divide over by வகுத்தல்* வகு* பை")
     private val percent = Some("percent சதவீதம் சதவிகிதம் சதம்")
     private val plain = DecimalFormat("#.####", DecimalFormatSymbols(Locale.ENGLISH))
@@ -258,6 +276,7 @@ class Orders(private val phone: Phone?, private val on: (LocalDate, LocalDate, B
         if (m < 0) return null
         val asks = has("how", "days", "left", "till", "until", "when", "எத்தனை", "இன்னும்", "நாள்", "நாட்கள்", "கிழமை", "what", "which")
         if (!asks) return null
+        if (numbers.isEmpty()) return boy(tamil, "Which day?", "எந்த நாள்?", "Say the day too, like “January 14”.", "மீண்டும் சொல்லுங்கள்.").copy(before = "think")
         val day = numbers.firstOrNull { it.value % 1 == 0.0 && it.value in 1.0..31.0 }?.value?.toInt() ?: Regex("\\b(\\d+)(st|nd|rd|th)\\b").find(q)?.groupValues?.get(1)?.toInt() ?: return null
         val d = next(m + 1, day) ?: return null
         val e = d.dayOfMonth.toString() + " " + d.month.name.lowercase().replaceFirstChar { it.uppercase() }
