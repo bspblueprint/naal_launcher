@@ -94,9 +94,19 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         val c = open("https://api.github.com/repos/${BuildConfig.REPO}/releases/latest")
         c.setRequestProperty("Accept", "application/vnd.github+json")
         try {
-            if (c.responseCode != 200) throw IOException("GitHub answered ${c.responseCode}")
-            parse(c.inputStream.bufferedReader().readText())
+            when (c.responseCode) {
+                200 -> parse(c.inputStream.bufferedReader().readText())
+                403, 429 -> fromPage() // phones on one mobile network share an address, and GitHub counts them together
+                else -> throw IOException("GitHub answered ${c.responseCode}")
+            }
         } finally { c.disconnect() }
+    }
+
+    /** The newest version by where the project's "latest release" page leads. It isn't limited, but tells neither size nor checksum. */
+    private fun fromPage(): Release {
+        val c = open("https://github.com/${BuildConfig.REPO}/releases/latest")
+        c.instanceFollowRedirects = false
+        try { return parsePage(c.getHeaderField("Location") ?: throw IOException("GitHub answered ${c.responseCode}")) } finally { c.disconnect() }
     }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -109,6 +119,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         val c = open(r.url)
         try {
             if (c.responseCode != 200) throw IOException("GitHub answered ${c.responseCode}")
+            val size = if (r.size > 0) r.size else c.contentLengthLong
             val hash = MessageDigest.getInstance("SHA-256")
             var done = 0L
             var shown = 0
@@ -120,12 +131,12 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
                         val n = input.read(part)
                         if (n < 0) break
                         out.write(part, 0, n); hash.update(part, 0, n); done += n
-                        val p = (done * 100 / r.size.coerceAtLeast(1)).toInt().coerceAtMost(100)
+                        val p = (done * 100 / size.coerceAtLeast(1)).toInt().coerceAtMost(100)
                         if (p != shown) { shown = p; progress(p) }
                     }
                 }
             }
-            if (done != r.size || (r.sha256 != null && hash.digest().joinToString("") { "%02x".format(it) } != r.sha256)) { file.delete(); throw IOException("incomplete download") }
+            if ((size > 0 && done != size) || (r.sha256 != null && hash.digest().joinToString("") { "%02x".format(it) } != r.sha256)) { file.delete(); throw IOException("incomplete download") }
             file
         } finally { c.disconnect() }
     }
@@ -162,6 +173,13 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
         private const val DAY = 24 * 60 * 60 * 1000L
         /** The open launcher's updater, for the installer's answer. */
         @Volatile var current: Updater? = null
+
+        /** From an address like https://github.com/owner/project/releases/tag/v1.0.40, whose file is always named the same way. */
+        fun parsePage(location: String): Release {
+            val tag = Regex("/releases/tag/(v\\d+\\.\\d+\\.\\d+)$").find(location)?.groupValues?.get(1) ?: throw IOException("no version in the address")
+            val name = tag.removePrefix("v")
+            return Release(name.substringAfterLast('.').toInt(), name, "https://github.com/${BuildConfig.REPO}/releases/download/$tag/Naal-$name.apk", 0, null)
+        }
 
         fun parse(json: String): Release {
             val o = JSONObject(json)
