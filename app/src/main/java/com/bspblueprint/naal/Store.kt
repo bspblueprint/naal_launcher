@@ -40,10 +40,11 @@ class Store(context: Context) {
     /** Open the screen saver when the charger is plugged in on the home screen. */
     var saverOnCharge by flag("saverOnCharge", true)
 
-    /** Naal's picture on the lock screen: wanted or not, which one is there now, and the number Android gave it. */
+    /** Naal's picture on the lock screen: wanted or not, which one is there now, when it was put there, and the number Android gave it. */
     var lockPicture by flag("lockPicture", false)
     var lockShown by text("lockShown", "")
     var lockId by number("lockId", 0)
+    var lockSetAt by Saved(prefs.getLong("lockSetAt", 0L)) { putLong("lockSetAt", it) }
 
     /** The language he listens and answers in: "en" or "ta". */
     var talk by text("talk", "en")

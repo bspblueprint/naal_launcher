@@ -170,6 +170,19 @@ fun SettingsPanel(store: Store, updater: Updater, voice: Voice, look: Look, now:
             "Picture on the lock screen", "A still picture of today’s street with the Tamil date. It takes the place of your lock screen picture, and changes with the day and the hour. Your home wallpaper stays.",
             store.lockPicture, look,
         ) { store.lockPicture = it; if (!it) scope.launch { withContext(NonCancellable) { LockPicture.remove(context, store) } } }
+        if (store.lockPicture) {
+            val status = remember(now, store.lockShown, store.black, LockPicture.working) { LockPicture.status(context, store) }
+            Txt(
+                when {
+                    LockPicture.working || status == LockPicture.Status.COMING -> "The picture for now is being made. It goes up in a few seconds."
+                    status == LockPicture.Status.TAKEN -> "The phone or another app has put a different picture there."
+                    else -> "Today’s picture has been up since ${java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH).format(java.time.Instant.ofEpochMilli(store.lockSetAt).atZone(java.time.ZoneId.systemDefault()))}."
+                },
+                15f, ink,
+            )
+            Txt("If your lock screen still shows an older picture, the phone is covering Naal’s. Turn off Lock Screen Magazine in the phone’s settings, then tap the button.", 14.5f, ink)
+            Pill("Put it up again", css(look.button), ink) { LockPicture.again(context, store) }
+        }
         Txt("Naal can’t bring your old picture back. If you switch this off, choose one again in the phone’s settings.", 14.5f, ink)
     }
 
