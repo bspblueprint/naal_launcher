@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.bspblueprint.naal.talk.Who
 import java.time.LocalDateTime
 import kotlin.reflect.KProperty
 
@@ -23,6 +24,7 @@ class Store(context: Context) {
 
     private fun flag(key: String, d: Boolean) = Saved(prefs.getBoolean(key, d)) { putBoolean(key, it) }
     private fun number(key: String, d: Int) = Saved(prefs.getInt(key, d)) { putInt(key, it) }
+    private fun pairs(key: String) = Saved(prefs.getStringSet(key, emptySet())!!.associate { it.substringBefore('=') to it.substringAfter('=') }) { v -> putStringSet(key, v.map { "${it.key}=${it.value}" }.toSet()) }
     private fun text(key: String, d: String) = Saved(prefs.getString(key, d) ?: d) { putString(key, it) }
 
     /** Look for a newer Naal once a day. */
@@ -47,6 +49,12 @@ class Store(context: Context) {
     var talk by text("talk", "en")
     var aloud by flag("aloud", true)
     var micAsked by flag("micAsked", false)
+
+    /** The voices chosen for each person and language, and how high each voice was found to be, in Hz. */
+    private var voices by pairs("voices")
+    var voiceHz by pairs("voiceHz")
+    fun voiceOf(who: Who, tamil: Boolean): String? = voices["$who-$tamil"]
+    fun setVoice(who: Who, tamil: Boolean, name: String) { voices = voices + ("$who-$tamil" to name) }
 
     /** How often he does something by himself, in minutes. */
     var actEvery by number("actEvery", 60)
