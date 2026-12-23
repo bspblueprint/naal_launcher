@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -27,6 +28,8 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import com.bspblueprint.naal.apps.Apps
 import com.bspblueprint.naal.calendar.TamilCalendar
+import com.bspblueprint.naal.lock.LockPicture
+import com.bspblueprint.naal.saver.ChargeStart
 import com.bspblueprint.naal.scene.ScenePainter
 import com.bspblueprint.naal.stage.Frames
 import com.bspblueprint.naal.stage.Stage
@@ -51,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var apps: Apps
     private lateinit var voice: Voice
     private lateinit var frames: Frames
+    private lateinit var charge: ChargeStart
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +68,7 @@ class MainActivity : ComponentActivity() {
         val kurals by lazy { Kurals.load(this) }
         val painter = ScenePainter(applicationContext)
         val stage = Stage(lifecycleScope, store, frames, voice, Ear(this), Brain { kurals })
+        charge = ChargeStart(this, store) { stage.visible && stage.bubble == null }.also(lifecycle::addObserver)
 
         setContent {
             val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -71,6 +76,16 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(resumed) { if (resumed) updater.checkQuietly() }
             val now by produceState(LocalDateTime.now(), resumed) {
                 while (resumed) { value = LocalDateTime.now(); delay(60_000 - System.currentTimeMillis() % 60_000 + 30) }
+            }
+            LaunchedEffect(resumed, now, store.lockPicture, store.black) {
+                if (!resumed || !store.lockPicture) return@LaunchedEffect
+                if (store.lockShown.isNotEmpty()) delay(3000) // the home screen comes first
+                if (LockPicture.refresh(this@MainActivity, store) == LockPicture.Result.REFUSED) {
+                    store.lockPicture = false
+                    Toast.makeText(this@MainActivity, "This phone didn’t let Naal change the lock screen picture.", Toast.LENGTH_LONG).show()
+                }
+                delay(5000)
+                LockPicture.prepare(this@MainActivity, store)
             }
             // dark status bar icons over the light months, white ones over the dark
             val ink = css(lookOf(remember(now.toLocalDate()) { TamilCalendar.tamil(now.toLocalDate()).month }, store.black).ink)
@@ -93,6 +108,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean { charge.touched(); return super.dispatchTouchEvent(e) }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

@@ -50,13 +50,17 @@ class Updater(private val context: Context, private val scope: CoroutineScope, p
     private var job: Job? = null
 
     /** At most once a day, and silent when there is nothing new or no internet. */
+    /** An update that Naal found by itself comes first in the settings. One that was asked for there stays where it was asked for. */
+    var first = false
+
     fun checkQuietly() {
         val now = System.currentTimeMillis()
         if (!store.updateCheck || job?.isActive == true || now - store.updateCheckedAt in 0..DAY) return
-        job = scope.launch { runCatching { newest() }.onSuccess { r -> store.updateCheckedAt = now; if (r.number > BuildConfig.VERSION_CODE) state = UpdateState.Found(r) } }
+        job = scope.launch { runCatching { newest() }.onSuccess { r -> store.updateCheckedAt = now; if (r.number > BuildConfig.VERSION_CODE) { state = UpdateState.Found(r); first = true } } }
     }
 
     fun check() = start {
+        first = false
         state = UpdateState.Checking
         val r = newest()
         store.updateCheckedAt = System.currentTimeMillis()

@@ -318,6 +318,105 @@ home()
 want("28 October 2027")
 shot("31-back-to-today")
 
+print("--- the charger, on the home screen")
+if find("Not now", 2):
+    tap("Not now", 1)
+    time.sleep(8)
+
+
+def saver():
+    return "SaverActivity" in sh("dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity'")
+
+
+def plug():
+    sh("cmd battery unplug; sleep 2; cmd battery set ac 1")
+    time.sleep(10)
+    return saver()
+
+
+sh("svc power stayon false")
+print("the screen saver", "opened" if plug() else "DID NOT OPEN", flush=True)
+if not saver():
+    problems.append("charger")
+shot("48-charger")
+sh("input tap 540 1200")
+time.sleep(3)
+if saver():
+    problems.append("a touch did not close the screen saver")
+if plug():
+    problems.append("the screen saver came straight back after a touch")
+sh("am start -a android.settings.SETTINGS")
+time.sleep(3)
+if plug():
+    problems.append("the screen saver opened over another app")
+sh("cmd battery reset; svc power stayon true")
+home()
+time.sleep(2)
+
+print("--- the lock screen")
+
+
+def locked(name):
+    """A picture of the lock screen, and of the wallpaper file behind it."""
+    sh("locksettings set-disabled false; input keyevent KEYCODE_POWER; sleep 7; input keyevent KEYCODE_WAKEUP")
+    time.sleep(3)
+    shot(name)
+    if os.environ.get("SHOW"):
+        import base64, io
+        from PIL import Image
+        file = adb("exec-out", "cat /data/system/users/0/wallpaper_lock_orig", check=False)
+        if file[:3] == b"\xff\xd8\xff":
+            b = io.BytesIO()
+            im = Image.open(io.BytesIO(file)).convert("RGB")
+            im.resize((432, im.height * 432 // im.width)).save(b, "JPEG", quality=70)
+            print("JPEG", name + "-file", base64.b64encode(b.getvalue()).decode(), flush=True)
+    sh("wm dismiss-keyguard; sleep 1; input swipe 540 1900 540 600 200; sleep 1; locksettings set-disabled true")
+
+
+def changed(bit, seconds=60):
+    """Waits until the lock screen picture for this day and part of the day has been set."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if bit in sh("logcat -d -s Naal | grep 'picture set'"):
+            print("ok   lock screen picture", bit, flush=True)
+            return
+        time.sleep(3)
+    print("MISSING lock screen picture", bit, flush=True)
+    problems.append("lock screen picture " + bit)
+
+
+sh("input keyevent KEYCODE_POWER; sleep 1")
+clock("2026-12-23", 8, 30)
+sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+home()
+time.sleep(6)
+if find("Not now", 8):
+    tap("Not now", 1)
+    time.sleep(8)
+if settings("Picture on the lock screen"):
+    shot("49-lock-setting")
+    tap("Picture on the lock screen")
+    changed("2026-12-23-1")
+    time.sleep(25)  # the next one is painted meanwhile
+    locked("49-lock-morning")
+    # later, with another app open, the alarm has to change it
+    sh("am start -a android.settings.SETTINGS")
+    for hour, bit, name in ((10, "2026-12-23-2", "midday"), (18, "2026-12-23-4", "evening")):
+        clock("2026-12-23", hour, 0)
+        changed(bit)
+        locked("49-lock-" + name)
+        sh("am start -a android.settings.SETTINGS")
+    home()
+    time.sleep(5)
+    if settings("Picture on the lock screen"):
+        tap("Picture on the lock screen")
+        time.sleep(4)
+        if sh("ls /data/system/users/0/wallpaper_lock_orig").startswith("/data"):
+            problems.append("the lock screen picture was not taken off")
+        locked("49-lock-off")
+    print("\n".join(l.split("Naal")[-1] for l in sh("logcat -d -s Naal").split("\n") if "lock screen" in l), flush=True)
+    home()
+
 log = adb("logcat", "-d", check=False).decode("utf8", "replace")
 crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8", "replace").split("\n") if "beginning of" not in l and l.strip()] + [l for l in log.split("\n") if f"ANR in {PKG}" in l]
 mine = [l for l in log.split("\n") if "AndroidRuntime" in l or "chromium" in l]
@@ -347,20 +446,50 @@ if len(sys.argv) > 3:
     sh(f"cmd package set-home-activity {PKG}/.MainActivity; appops set {PKG} REQUEST_INSTALL_PACKAGES allow; date -u {time.strftime('%m%d%H%M%Y', time.gmtime())}")
     home()
     time.sleep(8)
-    # it looks once by itself, so the button on the home screen may already be there
-    if not tap("Update", 15):
-        settings("Check now") and tap("Check now")
-        # GitHub limits how often one address may ask, and test phones share theirs
-        for _ in range(4):
-            if find("Download and install", 12):
-                break
-            print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
-            time.sleep(20)
-            tap("Check again", 2)
+    # it looks once by itself, so the button on the home screen may already be there; then the settings show the update first
+    if tap("Update", 15):
+        want("Download and install", 5)
+        home()
+        time.sleep(2)
+    # asked for in the settings, it stays in its place
+    sh(f"am force-stop {PKG}")
+    home()
+    time.sleep(6)
+    if settings("Check now"):
+        was = next((y for t, x, y in texts() if t == "App updates"), 0)
+        tap("Check now")
+        time.sleep(6)
+        now = next((y for t, x, y in texts() if t == "App updates"), 0)
+        print("App updates was at", was, "and is at", now, flush=True)
+        if abs(now - was) > 40:
+            problems.append("App updates moved")
+    # GitHub limits how often one address may ask, and test phones share theirs
+    for _ in range(4):
+        if find("Download and install", 12):
+            break
+        print("     the app says:", [t for t, x, y in texts() if "GitHub" in t or "version" in t.lower() or "internet" in t.lower()], flush=True)
+        time.sleep(20)
+        tap("Check again", 2)
     if tap("Download and install", 30):
-        # the released version has another key than this test, so the app must say so and leave the old one in place
-        want("different key", 90)
+        # with the same key, Android asks and then installs over the old version; with another key, the app must say so and leave the old one in place
+        end = time.time() + 120
+        while time.time() < end and not find("different key", 0) and not find("Do you want to install an update", 0):
+            time.sleep(2)
         shot("50-update")
+        if find("different key", 0):
+            print("ok   another key was refused", flush=True)
+        elif button := next(((x, y) for t, x, y in texts() if t.lower() in ("install", "update")), None):
+            sh(f"input tap {button[0]} {button[1]}")
+            time.sleep(25)
+            now = sh(f"dumpsys package {PKG} | grep versionCode").strip()
+            print("after the update:", now, flush=True)
+            if "versionCode=1 " in now + " ":
+                problems.append("update not installed")
+            home()
+            want("Tamil month calendar", 30)
+            shot("51-updated")
+        else:
+            problems.append("no answer to the update")
 if crash:
     print("\n".join(crash[:80]))
     problems.append("crash")

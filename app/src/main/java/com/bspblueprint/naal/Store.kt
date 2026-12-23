@@ -37,6 +37,14 @@ class Store(context: Context) {
     var black by flag("black", false)
     var wordOfDay by flag("word", false)
 
+    /** Open the screen saver when the charger is plugged in on the home screen. */
+    var saverOnCharge by flag("saverOnCharge", true)
+
+    /** Naal's picture on the lock screen: wanted or not, which one is there now, and the number Android gave it. */
+    var lockPicture by flag("lockPicture", false)
+    var lockShown by text("lockShown", "")
+    var lockId by number("lockId", 0)
+
     /** The language he listens and answers in: "en" or "ta". */
     var talk by text("talk", "en")
     var aloud by flag("aloud", true)
