@@ -452,7 +452,7 @@ if tap("Talk to him") and tap("கதை சொல்லு", 15):
         problems.append("the screen stays on after a story")
 before = said()
 if tap("Talk to him") and tap("இன்று ஒரு தகவல்", 15):
-    time.sleep(75)
+    time.sleep(48)
     shot("59-thagaval")
     heard = own(before)
     print("thagaval", heard, flush=True)
