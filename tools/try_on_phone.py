@@ -206,6 +206,14 @@ if settings("Show it now"):
     tap("Show it now")
     time.sleep(8)
     shot("46-saver")
+    # he does something every few seconds, and never the same thing for long
+    was = sh("logcat -d -s Naal | grep -c ' played '")
+    time.sleep(35)
+    acts = [l.split("played ")[1].split(":")[0] for l in sh("logcat -d -s Naal | grep ' played '").split("\n") if " played " in l][int(was or 0):]
+    print("in 35 seconds of the screen saver he did:", " ".join(acts), flush=True)
+    if len(set(acts)) < 3:
+        problems.append("the screen saver hardly moves")
+    shot("46-saver-later")
     sh("input tap 540 1200")
     time.sleep(1)
     home()
@@ -311,6 +319,8 @@ print("the screen saver", "opened" if plug() else "DID NOT OPEN", flush=True)
 if not saver():
     problems.append("charger")
 shot("48-charger")
+time.sleep(12)
+shot("48-charger-later")
 sh("input tap 540 1200")
 time.sleep(3)
 if saver():
