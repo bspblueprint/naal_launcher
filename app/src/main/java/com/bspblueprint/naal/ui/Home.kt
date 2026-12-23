@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -176,7 +177,7 @@ fun Home(
                     // the lift can be further along than the last move, when the phone is busy
                     val end = currentEvent.changes.firstOrNull { it.id == first.id }?.position ?: down.position
                     val v = speed.calculateVelocity().y / density
-                    if (kind == Drag.DRAWER) slide(if (finished && (drawer.value > .22f || v < -400)) 1f else 0f)
+                    if (kind == Drag.DRAWER) slide(if (finished && ((down.position.y - end.y) / height > .22f || v < -400)) 1f else 0f)
                     else {
                         val go = finished && ((end.y - down.position.y) / density > 90 || v > 600)
                         scope.launch {
@@ -228,6 +229,8 @@ fun Home(
                 }
             }
         }
+        // the panels follow the phone's text size, up to where four apps still fit side by side
+        CompositionLocalProvider(LocalDensity provides Density(plain, min(1.3f, LocalDensity.current.fontScale))) {
         if (drawer.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1 - drawer.value) * size.height }) {
             Drawer(apps, store, look, drawer.value > .02f, scroll, { slide(0f) }) { panel = Panel.SETTINGS }
         }
@@ -240,6 +243,7 @@ fun Home(
                 else -> SettingsPanel(store, look, now, { stage.next = Stage.Next.WATER; closeAll() }) { panel = Panel.NONE }
             }
         }
+        }
     }
 }
 
@@ -250,7 +254,8 @@ private fun Dock(look: Look, date: LocalDate, scene: Scene?, apps: Apps, store: 
     val path = remember(date) { PathParser().parsePathString(Kolam.path(date)).toPath() }
     Box(Modifier.fillMaxWidth().background(css(look.panel)).clipToBounds()) {
         scene?.let { Image(it.reflection, null, Modifier.matchParentSize().alpha(.36f), contentScale = ContentScale.FillBounds) }
-        Canvas(Modifier.matchParentSize()) {
+        // kept as a picture: these many small curves are slow to draw again each time something above them moves
+        Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
             val k = 300.dp.toPx() / 172
             translate(size.width / 2 - 86 * k, size.height / 2 - 92 * k) {
                 scale(k, k, Offset.Zero) {

@@ -56,6 +56,17 @@ class Apps(private val context: Context, private val scope: CoroutineScope, priv
         override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, replacing: Boolean) = load()
     }
 
+    private val named = ConcurrentHashMap<String, Pair<String, App>>()
+
+    /** Its name in both languages: our own list first, then the name its maker gives it in that language. */
+    private fun name(key: String, label: String, i: LauncherActivityInfo): App {
+        val pkg = i.componentName.packageName
+        val inTamil = TamilNames.isTamil(label)
+        val english = if (inTamil) TamilNames.own(context, i.componentName, "en")?.takeIf { !TamilNames.isTamil(it) } ?: label else label
+        val tamil = if (inTamil) label else TamilNames.of(label, pkg) ?: TamilNames.own(context, i.componentName, "ta")?.takeIf { TamilNames.isTamil(it) }
+        return App(key, english, tamil, i.componentName, i.user)
+    }
+
     fun start() { service.registerCallback(watcher, Handler(Looper.getMainLooper())); load() }
     fun stop() = service.unregisterCallback(watcher)
 
@@ -70,7 +81,7 @@ class Apps(private val context: Context, private val scope: CoroutineScope, priv
                         val key = i.componentName.flattenToShortString() + "#" + users.getSerialNumberForUser(i.user)
                         infos[key] = i
                         val label = i.label.toString()
-                        App(key, label, TamilNames.of(label, i.componentName.packageName), i.componentName, i.user)
+                        named[key]?.takeIf { it.first == label }?.second ?: name(key, label, i).also { named[key] = label to it }
                     }
                     .sortedWith { a, b -> order.compare(a.label, b.label) }
             }
@@ -136,19 +147,4 @@ class Apps(private val context: Context, private val scope: CoroutineScope, priv
         return (picks + more + apps).distinctBy { it.key }.take(Store.HOME_SLOTS).map { it.key }
     }
 
-}
-
-/** The usual Tamil names of everyday apps. */
-object TamilNames {
-    private val byLabel = mapOf(
-        "phone" to "அழைப்பு", "dialer" to "அழைப்பு", "messages" to "செய்திகள்", "messaging" to "செய்திகள்", "camera" to "படக்கருவி",
-        "photos" to "படங்கள்", "gallery" to "படங்கள்", "maps" to "வரைபடம்", "music" to "இசை", "browser" to "உலாவி", "settings" to "அமைப்புகள்",
-        "books" to "நூல்கள்", "calculator" to "கணிப்பான்", "calendar" to "நாட்காட்டி", "clock" to "கடிகாரம்", "contacts" to "தொடர்புகள்",
-        "files" to "கோப்புகள்", "file manager" to "கோப்புகள்", "my files" to "கோப்புகள்", "email" to "மின்னஞ்சல்", "mail" to "மின்னஞ்சல்", "news" to "செய்தித்தாள்", "notes" to "குறிப்புகள்",
-        "radio" to "வானொலி", "fm radio" to "வானொலி", "recorder" to "ஒலிப்பதிவு", "sound recorder" to "ஒலிப்பதிவு", "tasks" to "பணிகள்", "my tasks" to "பணிகள்", "torch" to "கைவிளக்கு", "videos" to "காணொளிகள்", "video" to "காணொளிகள்",
-        "weather" to "வானிலை", "compass" to "திசைகாட்டி", "whatsapp" to "வாட்ஸ்அப்", "youtube" to "யூடியூப்", "chrome" to "குரோம்", "gmail" to "ஜிமெயில்",
-        "google" to "கூகுள்", "facebook" to "ஃபேஸ்புக்", "instagram" to "இன்ஸ்டாகிராம்", "telegram" to "டெலிகிராம்",
-    )
-
-    fun of(label: String, pkg: String): String? = byLabel[label.trim().lowercase(Locale.ROOT)] ?: if (pkg == "com.android.settings") "அமைப்புகள்" else null
 }

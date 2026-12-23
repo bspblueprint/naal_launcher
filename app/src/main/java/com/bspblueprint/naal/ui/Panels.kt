@@ -57,12 +57,9 @@ import java.time.LocalDateTime
 @Composable
 private fun Panel(look: Look, ta: String, en: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val ink = css(look.panelText)
-    Column(Modifier.fillMaxSize().background(css(look.panel)).clickable(enabled = false) {}.statusBarsPadding().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Txt(ta, 24f, ink, weight = FontWeight.W700, family = Baloo, line = 1.15f); Txt(en, 18f, ink, weight = FontWeight.W700, family = Baloo, line = 1.15f) }
-            Pill("Close", css(look.panel), ink, onClick = onClose)
-        }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp), Arrangement.spacedBy(12.dp), content = content)
+    Column(Modifier.fillMaxSize().background(css(look.panel)).clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Heading(ta, en, ink, onClose, Modifier.padding(top = 14.dp, bottom = 12.dp))
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -132,12 +129,9 @@ fun SettingsPanel(store: Store, look: Look, now: LocalDateTime, onWater: () -> U
         Choices(listOf(30, 60, 120, 180).map { it to every(it) }, store.actEvery, look) { store.actEvery = it }
         Txt("Talk to him in", 15f, ink)
         Choices(listOf("en" to "English", "ta" to "தமிழ்"), store.talk, look) { store.talk = it }
-        Toggle("Speak aloud", "He stays quiet when the phone is on silent or vibrate", store.aloud, look) { store.aloud = it }
+        Toggle("Speak aloud", "When you tap him, he always answers aloud. By himself he stays quiet on silent and vibrate.", store.aloud, look) { store.aloud = it }
         Txt("Tap him and ask the time, the date, Nalla neram, Rahu kalam, the next Amavasai, a festival like Thai Pusam, or a Thirukkural. The microphone is used only after you tap him.", 14.5f, ink)
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            Pill("Phone’s voices", css(look.button), ink, Modifier.weight(1f)) { runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            Pill("Offline listening", css(look.button), ink, Modifier.weight(1f)) { runCatching { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        }
+        Pill("Phone’s voices", css(look.button), ink) { runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
     Card(look) {

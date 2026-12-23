@@ -27,4 +27,7 @@ private fun LineIcon(d: String, color: Color, modifier: Modifier, fill: Boolean 
 fun KalasamIcon(modifier: Modifier) = LineIcon("M8 10h8l1.5 2.5a6.5 6.5 0 1 1 -11 0zM12 3.5a3 3 0 0 0 -3 3h6a3 3 0 0 0 -3 -3M7 7q5 3 10 0", Color(0xFFC98A12), modifier, true)
 
 @Composable
+fun CloseIcon(color: Color, modifier: Modifier) = LineIcon("M6 6l12 12M18 6l-12 12", color, modifier)
+
+@Composable
 fun SettingsIcon(color: Color, modifier: Modifier) = LineIcon("M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4", color, modifier)

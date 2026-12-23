@@ -60,8 +60,8 @@ fun AppIcon(app: App, apps: Apps, names: String, ink: Color, onHome: Boolean, on
             Box(Modifier.size(48.dp).onGloballyPositioned { bounds = it.boundsInWindow() }) { icon?.let { Image(it, null, Modifier.size(48.dp)) } }
             val tamil = app.tamil
             val first = if (names == "en" || tamil == null) app.label else tamil
-            Txt(first, 13.5f, ink, Modifier.padding(top = 3.dp), FontWeight.W600, line = 1.15f, maxLines = 1, align = TextAlign.Center)
-            if (names == "both" && tamil != null) Txt(app.label, 12.5f, ink, line = 1.15f, maxLines = 1, align = TextAlign.Center)
+            Fit(first, 13.5f, ink, Modifier.padding(top = 3.dp), FontWeight.W600, line = 1.15f, align = TextAlign.Center)
+            if (names == "both" && tamil != null) Fit(app.label, 12.5f, ink, line = 1.15f, align = TextAlign.Center)
         }
         DropdownMenu(menu, { menu = false }) {
             fun close(then: () -> Unit) { menu = false; then() }
