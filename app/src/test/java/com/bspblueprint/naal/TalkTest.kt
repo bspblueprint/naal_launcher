@@ -1,7 +1,12 @@
 package com.bspblueprint.naal
 
 import com.bspblueprint.naal.stage.Mouth
+import com.bspblueprint.naal.talk.Cast
+import com.bspblueprint.naal.talk.Sex
 import com.bspblueprint.naal.talk.Sound
+import com.bspblueprint.naal.talk.Speaker
+import com.bspblueprint.naal.talk.Tone
+import com.bspblueprint.naal.talk.Who
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,5 +70,36 @@ class TalkTest {
         repeat(9) { m.move(1, true) }
         repeat(4) { m.move(1, false) }
         assertEquals(0, m.picture)
+    }
+
+    private fun tone(hz: Float, rate: Int) = FloatArray(rate) { i -> (1..5).sumOf { n -> 4000.0 / n * kotlin.math.sin(2 * Math.PI * hz * n * i / rate) }.toFloat() }
+
+    @Test fun `a man's and a woman's voice are told apart by how high they are`() {
+        for (hz in listOf(95f, 120f, 150f, 180f, 210f, 250f)) {
+            val found = Tone.of(tone(hz, 8000), 8000f)!!
+            assertEquals(hz, found, hz * .04f)
+            assertEquals(if (hz > 160) Sex.WOMAN else Sex.MAN, Cast.sexByTone(found))
+        }
+        assertNull(Tone.of(FloatArray(8000), 8000f))
+        assertNull(Tone.ofWav(ByteArray(10)))
+    }
+
+    @Test fun `everyone gets a voice that suits them`() {
+        val woman = Speaker("ta-in-x-tac-local", Cast.sexByName("ta-in-x-tac-local"))
+        val man = Speaker("ta-in-x-tad-local", Cast.sexByName("ta-in-x-tad-local"))
+        assertEquals(Sex.WOMAN, woman.sex)
+        assertEquals(Sex.MAN, man.sex)
+        assertNull(Cast.sexByName("ta-IN-language"))
+        for (all in listOf(listOf(man, woman), listOf(woman, man))) {
+            assertEquals(woman, Cast.pick(Who.AKKA, all))
+            assertEquals(man, Cast.pick(Who.THATHA, all))
+            assertEquals(man, Cast.pick(Who.BOY, all))
+        }
+        val third = Speaker("third", Sex.MAN)
+        assertEquals(third, Cast.pick(Who.BOY, listOf(man, woman, third)))
+        // with one voice for everyone, only the pitch is left to tell them apart
+        assertEquals(man, Cast.pick(Who.AKKA, listOf(man)))
+        assertTrue(Cast.pitch(Who.AKKA, Sex.MAN) > 1.3f && Cast.pitch(Who.AKKA, Sex.WOMAN) < 1.1f)
+        assertNull(Cast.pick(Who.AKKA, emptyList()))
     }
 }

@@ -53,7 +53,7 @@ class Stage(
     private val scope: CoroutineScope,
     private val store: Store,
     private val frames: Frames,
-    private val voice: Voice,
+    val voice: Voice,
     private val ear: Ear,
     private val brain: Brain,
     private val clock: () -> LocalDateTime = LocalDateTime::now,

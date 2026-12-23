@@ -219,6 +219,24 @@ sh("input tap 540 1200; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 home()
 time.sleep(2)
 
+print("--- the voices")
+if settings("Phone’s voices"):
+    find("Akka", 60)  # it listens to each voice once
+    shot("50-voices-tamil")
+    seen = texts()
+    top = next((y for t, x, y in seen if t == "Voices"), 0)
+    english = next(((x, y) for t, x, y in seen if t == "English" and y > top), None)
+    if top and english:
+        sh(f"input tap {english[0]} {english[1]}")
+        time.sleep(1)
+        find("Akka", 60)
+        time.sleep(1)
+        shot("50-voices-english")
+        tap("Woman 1", 3)
+        time.sleep(5)
+    home()
+    time.sleep(2)
+
 print("--- talking to him")
 if tap("Talk to him"):
     time.sleep(1.5)
@@ -277,6 +295,8 @@ crash = [l for l in adb("logcat", "-b", "crash", "-d", check=False).decode("utf8
 mine = [l for l in log.split("\n") if "AndroidRuntime" in l or "chromium" in l]
 open(f"{OUT}/log.txt", "w").write("\n".join(mine[-300:]))
 print("\n".join(l.split("Naal")[-1] for l in log.split("\n") if " played " in l or "the voice stopped" in l))
+print("--- who speaks")
+print("\n".join(l.split("Naal")[-1] for l in log.split("\n") if re.search(r"Naal.*: (voice .* Hz|speaking as)", l)))
 print("--- voice and mouth")
 speech = [l for l in log.split("\n") if re.search(r"Naal.*: (voice (starts|ends)|mouth (moves|stops))", l)]
 print("\n".join(l[6:18] + l.split("Naal")[-1] for l in speech))
